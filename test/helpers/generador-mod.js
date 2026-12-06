@@ -79,7 +79,7 @@ function escribirRegistro(w, r, i) {
   for (const x of inst) {
     w.texto(x.id ?? 'inst');
     w.texto(x.ref ?? '');
-    for (let k = 0; k < 7; k++) w.f32(0);
+    for (let k = 0; k < 7; k++) w.f32((x.pos || [])[k] ?? 0);
     w.i32((x.estados || []).length);
     for (const e of x.estados || []) w.texto(e);
   }

@@ -16,6 +16,9 @@
  *       closed. Makes a backup mods.cfg.AAAAMMDD-HHMMSS.bak first (keeps the 10 newest).
  *   npm start -- confirmar "<mod>" [--seccion <código>]
  *       Confirms the suggested section of a mod (or sets another one): writes overrides.json.
+ *   npm start -- conflictos [--nivel rojo|ambar|verde]
+ *       Field conflicts of the proposed order (same field, different values) and who wins. Writes
+ *       informe-conflictos.json. Based on merge assumptions not verified yet (src/conflictos.js).
  *   npm start -- respaldos
  *   npm start -- restaurar [<archivo.bak>] [--si]
  *       Lists backups / restores one (the newest by default); without --si it only shows what it would do.
@@ -46,6 +49,7 @@ const rutas = () => rutasPorDefecto({ juego: opcion('--juego'), workshop: opcion
 const dirCache = () => opcion('--cache') || dirCachePorDefecto();
 const rutaOverrides = () => opcion('--overrides') || path.join(dirCache(), '..', 'overrides.json');
 const rutaInforme = () => opcion('--salida') || path.join(dirCache(), '..', 'informe-orden.json');
+const rutaConflictos = () => path.join(path.dirname(rutaInforme()), 'informe-conflictos.json');
 
 function preparar() {
   const r = rutas();
@@ -127,7 +131,9 @@ function analizarYGuardar() {
     ordenActual: a.ordenActual, orden: a.orden, lineas: a.lineas, detalle: a.detalle, avisos: a.avisos,
     descartadas: a.descartadas, diff: a.diff, ficha: a.ficha, escribible: a.escribible,
     huellas: { ...(anterior?.huellas || {}), ...a.huellas }, cambios: a.cambios,
+    conflictos: a.conflictos && { propuesto: a.conflictos.propuesto.resumen, actual: a.conflictos.actual, detalle: rutaConflictos() },
   });
+  if (a.conflictos) escribirJsonAtomico(rutaConflictos(), a.conflictos);
   return { a, salida };
 }
 
@@ -171,6 +177,16 @@ function cmdPreview() {
     }
   }
   if (a.cambios?.cambiados.length) l.push('', `Cambiaron desde el último análisis: ${a.cambios.cambiados.join(', ')}`);
+  if (a.conflictos) {
+    const p = a.conflictos.propuesto.resumen;
+    const c = a.conflictos.actual;
+    const estado = a.conflictos.propuesto.supuestos.verificado ? 'verificados' : 'NO verificados';
+    l.push('', `Conflictos por campo (supuestos de fusión ${estado}; gana el último en cargar):`);
+    l.push(`  rojo ${p.rojo} · ámbar ${p.ambar} · verde ${p.verde}   (con el orden actual: rojo ${c.rojo} · ámbar ${c.ambar} · verde ${c.verde})`);
+    l.push(`  intencionales ${p.intencionales} (parches o traducciones de su propio requisito) · listas compartidas ${p.listasCompartidas} (se asumen sumadas)`);
+    for (const x of a.conflictos.propuesto.pares.slice(0, 5)) l.push(`  [${x.nivel}] ${x.a} y ${x.b}: ${x.campos} campos, gana ${x.gana}`);
+    l.push(`  Detalle: npm start -- conflictos   (${rutaConflictos()})`);
+  }
   const graves = a.avisos.filter((x) => x.nivel !== 'info');
   if (graves.length) {
     l.push('', 'Avisos:');
@@ -243,7 +259,22 @@ function cmdRestaurar() {
   console.log(JSON.stringify(restaurarRespaldo(rutaCfg, { respaldo: elegido })));
 }
 
-const comandos = { base: cmdBase, leer: cmdLeer, ordenar: cmdOrdenar, preview: cmdPreview, aplicar: cmdAplicar, confirmar: cmdConfirmar, respaldos: cmdRespaldos, restaurar: cmdRestaurar };
+function cmdConflictos() {
+  const { a } = analizarYGuardar();
+  if (!a.conflictos) throw new Error('no se analizaron los conflictos');
+  const c = a.conflictos.propuesto;
+  const filtro = opcion('--nivel');
+  const lista = c.conflictos.filter((x) => (filtro ? x.nivel === filtro && !x.intencional : !x.intencional));
+  console.log(JSON.stringify({
+    detalle: rutaConflictos(),
+    supuestos: c.supuestos,
+    resumen: c.resumen,
+    pares: c.pares.slice(0, 20).map((x) => `[${x.nivel}] ${x.a} y ${x.b}: ${x.campos} campos, gana ${x.gana}`),
+    ejemplos: lista.slice(0, 15).map((x) => `[${x.nivel}] ${x.tipo} ${x.objeto} · ${x.campo}: ${x.valores.map((v) => `${v.mod}=${String(v.valor).slice(0, 40)}${v.repiteVanilla ? ' (vanilla)' : ''}`).join(' | ')} → gana ${x.gana}${x.verificado ? '' : ' (no verificado)'}`),
+  }));
+}
+
+const comandos = { conflictos: cmdConflictos, base: cmdBase, leer: cmdLeer, ordenar: cmdOrdenar, preview: cmdPreview, aplicar: cmdAplicar, confirmar: cmdConfirmar, respaldos: cmdRespaldos, restaurar: cmdRestaurar };
 if (!comandos[comando]) {
   console.error(`Uso: npm start -- <${Object.keys(comandos).join('|')}> [opciones]  (detalle en src/cli.js)`);
   process.exit(2);

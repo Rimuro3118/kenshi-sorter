@@ -16,10 +16,15 @@ import { construirSenales, leerInfo, listarArchivosMod } from './senales.js';
 import { leerOverrides } from './overrides.js';
 import { compararHuellas } from './huella.js';
 import { planEscritura, diffOrden, fichaConfirmacion } from './aplicar.js';
+import { analizarConflictos, indiceVanilla, SUPUESTOS_FUSION } from './conflictos.js';
+
+/** Base files in the order the game loads them (later ones win). */
+const ORDEN_BASE = ['gamedata.base', 'newwworld.mod', 'dialogue.mod', 'rebirth.mod'];
 
 /**
  * @param {{ juego:string, workshop?:string|null }} rutas
  * @param {{ dirCache:string, todos?:boolean, usarGuias?:boolean, rutaOverrides?:string,
+ *           conflictos?:boolean, supuestos?:object,
  *           huellasAnteriores?:Record<string,{sha256:string}>|null, reglas?:object }} op
  */
 export function analizarInstalacion(rutas, op) {
@@ -50,7 +55,8 @@ export function analizarInstalacion(rutas, op) {
   const cfgPresentes = cfg.filter((f) => porNombre.has(f.toLowerCase()));
   const overrides = leerOverrides(op.rutaOverrides);
   const senales = lectura.mods.map((m) => construirSenales(m, setBase, { info: leerInfo(m.ruta), archivos: listarArchivosMod(m.ruta) }));
-  const clasificacion = clasificarTodos(senales, op.reglas || cargarReglas(), { overrides, usarGuias: op.usarGuias !== false });
+  const cargadas = op.reglas || cargarReglas();
+  const clasificacion = clasificarTodos(senales, cargadas, { overrides, usarGuias: op.usarGuias !== false });
   const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase, { secciones: clasificacion, overrides });
   const r = ordenar(entradas, { base: setBase });
   avisos.push(...r.avisos);
@@ -77,6 +83,35 @@ export function analizarInstalacion(rutas, op) {
     };
   });
 
+  // --- Field conflicts (phase 5) for the proposed and the current order -------------------------
+  let conflictos = null;
+  if (op.conflictos !== false) {
+    const porArchivo = new Map(lectura.mods.map((m) => [m.archivo.toLowerCase(), m]));
+    const enOrden = (lista) => lista.map((f) => porArchivo.get(f.toLowerCase())).filter(Boolean)
+      .map((m) => ({ archivo: m.archivo, datos: m.datos, dependencias: m.datos?.cabecera.dependencias || [] }));
+    // Objects touched by two or more mods: only their vanilla values are indexed.
+    const veces = new Map();
+    for (const m of lectura.mods) for (const id of new Set((m.datos?.registros || []).map((x) => x.stringID))) veces.set(id, (veces.get(id) || 0) + 1);
+    const compartidos = new Set([...veces].filter(([, n]) => n > 1).map(([id]) => id));
+    const nombres = new Map();
+    for (const m of lectura.mods) for (const x of m.datos?.registros || []) if (!nombres.has(x.stringID)) nombres.set(x.stringID, x.nombre);
+    const registrosBase = [];
+    const archivosBase = base.archivos.map((a) => a.nombre).sort((a, b) => {
+      const ia = ORDEN_BASE.indexOf(a.toLowerCase());
+      const ib = ORDEN_BASE.indexOf(b.toLowerCase());
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1);
+    });
+    for (const f of archivosBase) {
+      const r = cache.leer(path.join(rutas.juego, 'data', f), { campos: true });
+      if (r.ok) registrosBase.push(...r.datos.registros);
+    }
+    cache.guardar();
+    const v = indiceVanilla(registrosBase, compartidos, op.supuestos || SUPUESTOS_FUSION);
+    const cfgConflictos = cargadas.reglas.r.conflictos || {};
+    const opc = { cfg: cfgConflictos, vanilla: v.vanilla, nombreDe: (id) => nombres.get(id) || v.nombreDe(id), supuestos: op.supuestos };
+    conflictos = { propuesto: analizarConflictos(enOrden(r.orden), opc), actual: analizarConflictos(enOrden(cfgPresentes), { ...opc, maxDetalle: 0 }).resumen };
+  }
+
   const fijosAlFinal = new Set(Object.values(clasificacion).filter((c) => c.fijo === 'ultimo').map((c) => c.archivo.toLowerCase()));
   const plan = planEscritura(cfg, r.orden, fijosAlFinal);
   const diff = diffOrden(cfg, plan.lineas, detalle, { cambiados: cambios?.cambiados });
@@ -90,6 +125,7 @@ export function analizarInstalacion(rutas, op) {
     descartadas: r.descartadas,
     diff,
     // With --todos the proposal activates installed mods that are not in mods.cfg: never written.
+    conflictos,
     escribible: !op.todos,
     ficha: fichaConfirmacion(textoCfg, plan.lineas),
     huellas,

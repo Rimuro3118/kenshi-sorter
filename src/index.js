@@ -33,3 +33,4 @@ export {
   listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo, RESPALDOS_A_CONSERVAR,
 } from './aplicar.js';
 export { analizarInstalacion } from './analisis.js';
+export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FUSION } from './conflictos.js';

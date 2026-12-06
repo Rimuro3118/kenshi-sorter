@@ -23,7 +23,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 /** Bump when the output shape changes: invalidates every cache entry. */
-export const FORMATO_PARSER = 2;
+export const FORMATO_PARSER = 3; // 3: types 110-112, instance list
 
 /** Long strings are stored as a fingerprint: equal text => equal fingerprint, so conflicts still compare. */
 export const MAX_TEXTO = 512;
@@ -52,6 +52,12 @@ export const TIPOS = {
   96: 'EFFECT_FOG_VOLUME', 97: 'FARM_DATA', 98: 'FARM_PART', 99: 'ENVIRONMENT_RESOURCES',
   100: 'RACE_GROUP', 101: 'ARTIFACTS', 102: 'MAP_ITEM', 103: 'BUILDINGS_SWAP', 104: 'ITEMS_CULTURE',
   105: 'ANIMATION_EVENT', 107: 'CROSSBOW',
+  // 110-112 are not in older type lists. Deduced from the base game data (phase 5):
+  //   110: records like "Player is enemy of Shek Kingdom", field "player involvement", lists "NPC is".
+  //   111 (NO CONFIRMADO): "Human Left Arm Stump"... with HP, weight, ingredients: limb replacements.
+  //   112 (NO CONFIRMADO): "base animations" with "male animation" / "female animation" files.
+  //   109 stays unnamed ("Auto Mine", "Battery Bank", "Campfire": needs power, emitter...).
+  110: 'WORLD_EVENT_STATE', 111: 'LIMB_REPLACEMENT', 112: 'ANIMATION_FILE',
 };
 
 export class ErrorFormato extends Error {
@@ -246,13 +252,19 @@ function leerConCodificacion(buffer, opciones, codificacion) {
       }
     }
 
+    // Instances (e.g. buildings placed in a town). With campos: [id, target, fingerprint of
+    // position + rotation + states], enough to compare two mods placing the same instance.
     let instancias = 0;
+    const listaInstancias = [];
     for (let n = cuenta('instancias'); n > 0; n--) {
-      texto(); // instance id
-      texto(); // target
+      const idInst = texto();
+      const destino = texto();
       necesita(28);
+      const pos = buffer.subarray(o, o + 28);
       o += 28; // position (3 float32) + rotation (4 float32)
-      for (let st = cuenta('estados'); st > 0; st--) texto();
+      const estados = [];
+      for (let st = cuenta('estados'); st > 0; st--) estados.push(texto());
+      if (guardarCampos) listaInstancias.push([idInst, destino, crypto.createHash('sha256').update(pos).update(estados.join('|')).digest('hex').slice(0, 12)]);
       instancias++;
     }
 
@@ -264,7 +276,7 @@ function leerConCodificacion(buffer, opciones, codificacion) {
       stringID,
       origen: origenDe(stringID),
       flags,
-      ...(guardarCampos ? { campos, referencias } : { referencias: referencias.map((r) => [r[0], r[1]]) }),
+      ...(guardarCampos ? { campos, referencias, listaInstancias } : { referencias: referencias.map((r) => [r[0], r[1]]) }),
       instancias,
     });
   }

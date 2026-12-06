@@ -4,7 +4,7 @@ Núcleo de **BEEP Kenshi Mod Sorter**: analiza archivos `.mod` de Kenshi y propo
 `mods.cfg`. Es una herramienta externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
 Node.js ≥ 20, ES Modules, sin dependencias.
 
-## Estado: fases 1 a 4 (lectura, ordenador, clasificador, vista previa y escritura)
+## Estado: fases 1 a 5 (lectura, ordenador, clasificador, vista previa y escritura, conflictos)
 
 | Módulo | Qué hace |
 |---|---|
@@ -21,6 +21,7 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/clasificador.js` | Sección de cada mod: override > anclaje (id de Workshop o nombre) > puntos (guías > registros > tags > archivos > palabras). Sin evidencia suficiente = "sin clasificar". |
 | `src/analisis.js` | Análisis completo de una instalación (lectura → clasificación → orden → plan de `mods.cfg` → diferencias → código de confirmación). Solo lectura; lo usan el CLI y BEEP. |
 | `src/aplicar.js` | Vista previa y escritura de `mods.cfg`: código de confirmación, Kenshi cerrado (`tasklist`), respaldo `mods.cfg.AAAAMMDD-HHMMSS.bak` (se guardan 10), escritura atómica conservando CRLF, restauración. |
+| `src/conflictos.js` | Conflictos por campo: mismo campo del mismo objeto con valores distintos, quién gana y semáforo rojo/ámbar/verde por tipo. Separa los intencionales (parches o traducciones de su requisito). Los supuestos de fusión están en `SUPUESTOS_FUSION`. |
 | `src/overrides.js` | `overrides.json` del usuario; "fijar" guarda el vecino de arriba en el momento de fijar. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
@@ -34,6 +35,7 @@ npm start -- ordenar [--todos] [--sin-guias] [--overrides <json>]   # clasifica 
 npm run preview [-- --todos]               # vista previa obligatoria: qué se mueve y por qué + código de confirmación
 npm start -- aplicar --confirmar <código>  # escribe mods.cfg (con respaldo; Kenshi debe estar cerrado)
 npm start -- confirmar "<mod>" [--seccion <código>]   # confirma la sección sugerida de un mod de confianza baja
+npm start -- conflictos [--nivel rojo|ambar|verde]   # conflictos por campo del orden propuesto
 npm start -- respaldos                     # lista los respaldos de mods.cfg
 npm start -- restaurar [<archivo.bak>] [--si]   # restaura un respaldo (el más nuevo por defecto)
 ```
@@ -47,6 +49,19 @@ Variables opcionales: `KENSHI_PATH`, `KENSHI_WORKSHOP`.
 - No escribe con `kenshi_x64.exe` abierto; si no puede comprobarlo, tampoco escribe.
 - Las líneas de `mods.cfg` de mods no instalados se conservan. Con `--todos` (que activaría mods) no se puede aplicar.
 - Un mod con confianza baja no se mueve: se informa la sección sugerida hasta que la confirmes con `confirmar`.
+
+## Supuestos de fusión (NO verificados)
+
+Cómo combina Kenshi dos mods que editan el mismo objeto aún no está comprobado. Hasta entonces el
+informe de conflictos usa supuestos conservadores, todos en `SUPUESTOS_FUSION` (`src/conflictos.js`),
+y marca cada conflicto como "no verificado" con la lista de supuestos de los que depende:
+
+1. Gana el último mod en cargar.
+2. Un campo editado por dos mods es conflicto aunque uno solo repita el valor vanilla.
+3. Las listas (ingredientes, tiendas, escuadras...) se suman: cada entrada es un campo aparte.
+
+Para verificarlos: `node scripts/generar-pruebas-fusion.js` genera en `salida/pruebas-fusion` dos mods
+mínimos que editan el Pan; las instrucciones y el resultado esperado están en la cabecera del script.
 
 ## Datos
 

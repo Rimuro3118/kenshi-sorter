@@ -1138,7 +1138,7 @@
     }
   ],
   "conflictos": {
-    "descripcion": "Semáforo del informe de conflictos por campo (solo lectura). verde: valores simples de objetos estáticos (candidatos a un futuro parche automático); ambar: requiere decisión humana; rojo: nunca se parchea automáticamente (diálogos, estados del mundo, ciudades, inicios).",
+    "descripcion": "Semáforo del informe de conflictos por campo (solo lectura). verde: valores simples de objetos estáticos (candidatos a un futuro parche automático); ambar: requiere decisión humana; rojo: nunca se parchea automáticamente (diálogos, estados del mundo, ciudades, inicios). Los conflictos dependen de supuestos de fusión aún no verificados (src/conflictos.js, SUPUESTOS_FUSION).",
     "porDefecto": "ambar",
     "verde": [
       "WEAPON",
@@ -1160,7 +1160,8 @@
       "ARTIFACTS",
       "MAP_ITEM",
       "NEST_ITEM",
-      "ITEM_PLACEMENT_GROUP"
+      "ITEM_PLACEMENT_GROUP",
+      "LIMB_REPLACEMENT"
     ],
     "ambar": [
       "CHARACTER",
@@ -1191,7 +1192,8 @@
       "MEDICAL_STATE",
       "FARM_DATA",
       "FARM_PART",
-      "DAY_SCHEDULE"
+      "DAY_SCHEDULE",
+      "ANIMATION_FILE"
     ],
     "rojo": [
       "DIALOGUE",
