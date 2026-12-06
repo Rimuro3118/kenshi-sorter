@@ -130,6 +130,9 @@ class Monticulo {
  *   dependencias?: string[],        // hard: header dependencies (base files are ignored)
  *   duenosEditados?: Record<string, number>, // soft: owner file -> number of its objects edited here
  *   registros?: { total:number, ediciones:number },
+ *   esParche?: boolean,             // looks like a patch: without an installed parent => critical warning
+ *   esSeparador?: boolean,          // KLOO separator (first of its section)
+ *   seccionSugerida?: string|null,  // low confidence: suggested, not applied
  *   titulo?: string,
  *   override?: { antesDe?: string[], despuesDe?: string[], fijar?: boolean }|null,
  * }>} mods
@@ -357,7 +360,17 @@ export function ordenar(mods, opciones = {}) {
   // --- Report ------------------------------------------------------------------------------------
   for (let i = 0; i < n; i++) {
     if (mods[i].posActual == null && mods[i].seccion == null && padreDe[i] === null && !mods[i].fijo) {
-      aviso('aviso', 'nuevo-sin-clasificar', [mods[i].archivo], `${mods[i].archivo} es nuevo y no se pudo clasificar: va al final para que lo revises.`);
+      aviso('aviso', 'nuevo-sin-clasificar', [mods[i].archivo], mods[i].seccionSugerida
+        ? `${mods[i].archivo} es nuevo y su sección (${mods[i].seccionSugerida}) tiene confianza baja: va al final hasta que la confirmes.`
+        : `${mods[i].archivo} es nuevo y no se pudo clasificar: va al final para que lo revises.`);
+    }
+    // A patch must have its parent installed: a hard requirement or the owner of the objects it edits.
+    if (mods[i].esParche && !mods[i].fijo) {
+      const conPadre = padresDuros[i].length > 0 || [...Array(n).keys()].some((j) => salientes[j].has(i) && tipoArista.get(`${j}>${i}`) === 'blanda');
+      const yaAvisado = avisos.some((a) => a.tipo === 'padre-faltante' && a.mods[0] === mods[i].archivo);
+      if (!conPadre && !yaAvisado) {
+        aviso('critico', 'padre-faltante', [mods[i].archivo], `${mods[i].archivo} parece un parche, pero no se encontró instalado el mod al que parchea (ni requisito declarado ni objetos editados de otro mod instalado).`);
+      }
     }
   }
   const detalle = orden.map((i, pos) => {
@@ -369,7 +382,9 @@ export function ordenar(mods, opciones = {}) {
     else if (m.posActual == null && m.seccion == null) motivos.push('nuevo sin clasificar: al final, para revisar');
     else if (m.seccion == null) motivos.push(efectiva[i].heredadaDe ? `sin clasificar: conserva su lugar junto a ${efectiva[i].heredadaDe}` : 'sin clasificar: conserva su lugar');
     else motivos.push(`sección ${m.seccion}`);
-    if (m.anclaje) motivos.push('mega-mod anclado');
+    if (m.seccionSugerida && padreDe[i] === null && !m.fijo) motivos.push(`confianza baja: se sugiere la sección ${m.seccionSugerida}, pero no se mueve hasta que la confirmes`);
+    if (m.esSeparador) motivos.push('separador: al principio de su sección');
+    else if (m.anclaje) motivos.push('mega-mod anclado');
     else if (m.posGuia != null) motivos.push('posición según guías');
     for (let j = 0; j < n; j++) {
       const t = salientes[j].has(i) ? tipoArista.get(`${j}>${i}`) : null;
@@ -382,6 +397,7 @@ export function ordenar(mods, opciones = {}) {
       antes: m.posActual == null ? null : m.posActual + 1,
       seccion: efectiva[i].seccion,
       seccionHeredada: m.seccion == null && efectiva[i].heredadaDe ? efectiva[i].heredadaDe : null,
+      seccionSugerida: m.seccionSugerida ?? null,
       padre: padreDe[i] === null ? null : mods[padreDe[i]].archivo,
       nivel: nivel[i],
       tipoHermano: padreDe[i] === null ? null : hermano[i].tipo,

@@ -38,9 +38,15 @@ export function construirEntradas(leidos, ordenActual, base, extra = {}) {
   return leidos.map((m) => {
     const clave = m.archivo.toLowerCase();
     const c = (extra.secciones || {})[clave] || {};
+    // Low confidence does not move a mod: the section is only suggested until the user confirms it
+    // (npm start -- confirmar "<mod>", which writes an override and makes it 'alta').
+    const quieto = c.confianza === 'baja' && !c.override;
     const entrada = {
       archivo: m.archivo,
-      seccion: c.seccion ?? null,
+      seccion: quieto ? null : c.seccion ?? null,
+      seccionSugerida: quieto ? c.seccion : null,
+      esParche: !!c.esParche,
+      esSeparador: !!c.esSeparador,
       confianza: c.confianza ?? 0,
       posActual: pos.has(clave) ? pos.get(clave) : null,
       posGuia: c.posGuia ?? null,

@@ -200,3 +200,27 @@ test('determinista: el mismo conjunto en otro orden de entrada da el mismo resul
 test('nombres repetidos en la entrada => error claro', () => {
   assert.throws(() => ordenar([m('A.mod', '1', 0), m('a.mod', '1', 1)]), /mod repetido en la lista: a\.mod/);
 });
+
+test('confianza baja: no se mueve, conserva su lugar y se informa la sección sugerida', () => {
+  const r = ordenar([m('Econ.mod', '10', 0), m('Dudoso.mod', null, 1, { seccionSugerida: '1' }), m('UI.mod', '1', 2)]);
+  assert.deepEqual(r.orden, ['UI.mod', 'Econ.mod', 'Dudoso.mod']);
+  assert.equal(r.detalle[2].seccionSugerida, '1');
+  assert.match(r.detalle[2].motivos.join(' '), /se sugiere la sección 1, pero no se mueve hasta que la confirmes/);
+});
+
+test('parche sin padre instalado: alerta crítica; con padre por requisito u objetos editados, no', () => {
+  let r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true }), m('A.mod', '1', 1)]);
+  assert.deepEqual(r.avisos.map((a) => [a.nivel, a.tipo, a.mods[0]]), [['critico', 'padre-faltante', 'Algo fix.mod']]);
+  r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, dependencias: ['Falta.mod'] })]);
+  assert.equal(r.avisos.length, 1, 'un solo aviso crítico si ya falta un requisito declarado');
+  r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, duenosEditados: { 'A.mod': 3 } }), m('A.mod', '1', 1)]);
+  assert.deepEqual(r.avisos, []);
+  r = ordenar([m('A fix.mod', '9.5', 0, { esParche: true, dependencias: ['A.mod'] }), m('A.mod', '1', 1)]);
+  assert.deepEqual(r.avisos, []);
+});
+
+test('separador KLOO: al principio de su sección, con su motivo', () => {
+  const r = ordenar([m('Armas.mod', '7', 0), m('[7] ---- organizer.mod', '7', 1, { anclaje: { posicion: -1 }, esSeparador: true })]);
+  assert.deepEqual(r.orden, ['[7] ---- organizer.mod', 'Armas.mod']);
+  assert.match(r.detalle[0].motivos.join(' '), /separador: al principio de su sección/);
+});

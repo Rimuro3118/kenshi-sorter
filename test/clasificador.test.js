@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compilarReglas, clasificar, clasificarTodos, cargarReglas, buscarConocido } from '../src/clasificador.js';
+import { compilarReglas, clasificar, clasificarTodos, cargarReglas, buscarConocido, nivelConfianza } from '../src/clasificador.js';
 import { compararSecciones } from '../src/ordenador.js';
 
 // Small rules file to test the engine without depending on the real map.
@@ -154,4 +154,19 @@ test('secciones.json: un error de escritura da un mensaje con la sección', () =
   assert.throws(() => compilarReglas(malo), /sección 1 \(requiere\): las condiciones no admiten expresiones de texto/);
   assert.throws(() => compilarReglas({ ...R, secciones: [{ codigo: '1' }, { codigo: '1' }] }), /sección repetida 1/);
   assert.throws(() => compilarReglas({ ...R, anclajes: [{ archivo: 'x.mod', seccion: '42' }] }), /sección inexistente 42/);
+});
+
+test('confianza por la ventaja sobre la segunda opción, no por el total', () => {
+  assert.equal(nivelConfianza({ margen: 0.6, ventaja: 12 }), 'alta');
+  assert.equal(nivelConfianza({ margen: 0.6, ventaja: 5 }), 'media', 'margen alto pero poca ventaja en puntos');
+  assert.equal(nivelConfianza({ margen: 0.1, ventaja: 30 }), 'baja', 'mucho total pero poca diferencia relativa');
+  assert.equal(nivelConfianza({ margen: 0.25, ventaja: 2 }), 'baja');
+  // 100 points against 95: lots of evidence, but a coin toss between two sections
+  const r = clasificar(sn('X.mod', { ARMOUR: [50], TOWN: [48] }), C);
+  assert.equal(r.confianza, 'baja');
+  assert.deepEqual(r.opciones.map((o) => o.seccion), ['7.1', '8']);
+  assert.ok(r.ventaja < 1);
+  // evidence grouped by section, highest first
+  assert.equal(r.evidencia[0].seccion, '7.1');
+  assert.match(r.evidencia[0].motivos[0], /^registros: /);
 });

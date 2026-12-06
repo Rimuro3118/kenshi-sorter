@@ -40,3 +40,11 @@ test('construirEntradas: requisitos, dueños de objetos editados, % de ediciones
   assert.equal(r.detalle[2].padre, 'Faccion.mod');
   assert.equal(r.detalle[2].tipoHermano, 'addon', '80 % exacto es zona gris y "Traduccion" no tiene palabra de corrección');
 });
+
+test('construirEntradas: confianza baja => sin sección (quieto) y sección sugerida; con override sí se aplica', () => {
+  const leidos = [{ archivo: 'A.mod', estado: 'ilegible' }, { archivo: 'B.mod', estado: 'ilegible' }];
+  const secciones = { 'a.mod': { seccion: '7.1', confianza: 'baja' }, 'b.mod': { seccion: '7.1', confianza: 'baja', override: true } };
+  const [a, b] = construirEntradas(leidos, ['A.mod', 'B.mod'], new Set(), { secciones });
+  assert.deepEqual([a.seccion, a.seccionSugerida], [null, '7.1']);
+  assert.deepEqual([b.seccion, b.seccionSugerida], ['7.1', null]);
+});

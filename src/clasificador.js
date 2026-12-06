@@ -162,17 +162,48 @@ function elegir(puntos, c) {
   // Ties go to the section lower in the pyramid (it loads later and wins more often in-game).
   const orden = [...porMacro.entries()].sort((a, b) => b[1] - a[1] || (c.indice.get(b[0]) ?? 0) - (c.indice.get(a[0]) ?? 0));
   if (!orden.length) return null;
+  // Best sub-section of a macro-section (the macro itself when no sub-section has points).
+  const mejorSub = (macro) => {
+    const subs = [...puntos.entries()]
+      .filter(([codigo, pts]) => macroDe(codigo) === macro && codigo !== macro && pts > 0)
+      .sort((a, b) => b[1] - a[1] || c.indice.get(b[0]) - c.indice.get(a[0]));
+    return subs.length ? subs[0][0] : macro;
+  };
   const [macro, top] = orden[0];
   const segundo = orden[1]?.[1] || 0;
-  const subs = [...puntos.entries()]
-    .filter(([codigo, pts]) => macroDe(codigo) === macro && codigo !== macro && pts > 0)
-    .sort((a, b) => b[1] - a[1] || c.indice.get(b[0]) - c.indice.get(a[0]));
   return {
-    seccion: subs.length ? subs[0][0] : macro,
+    seccion: mejorSub(macro),
     puntos: redondear(top),
+    ventaja: redondear(top - segundo),
     margen: top > 0 ? redondear((top - segundo) / top) : 0,
+    // The first two options (winner and runner-up), with the sub-section each would get.
+    opciones: orden.slice(0, 2).map(([m, pts]) => ({ seccion: mejorSub(m), puntos: redondear(pts) })),
     alternativas: orden.slice(0, 3).map(([codigo, pts]) => ({ codigo, puntos: redondear(pts) })),
   };
+}
+
+/**
+ * Confidence from the winner's advantage over the runner-up (not from the total alone).
+ * margen = (1st - 2nd) / 1st, ventaja = 1st - 2nd in points; thresholds in secciones.json "confianza".
+ */
+export function nivelConfianza({ margen, ventaja }, cfg = {}) {
+  const { margenMinimo = 0.2, margenAlto = 0.5, ventajaMinima = 3, ventajaAlta = 10 } = cfg;
+  if (margen >= margenAlto && ventaja >= ventajaAlta) return 'alta';
+  if (margen >= margenMinimo && ventaja >= ventajaMinima) return 'media';
+  return 'baja';
+}
+
+/** All evidence grouped by section, highest total first (for the report). */
+function agruparEvidencia(motivos) {
+  const g = new Map();
+  for (const m of motivos) {
+    if (!m.codigo || !m.puntos) continue;
+    if (!g.has(m.codigo)) g.set(m.codigo, { seccion: m.codigo, total: 0, motivos: [] });
+    const e = g.get(m.codigo);
+    e.total = redondear(e.total + m.puntos);
+    e.motivos.push(`${m.fuente}: ${m.detalle} (+${m.puntos})`);
+  }
+  return [...g.values()].sort((a, b) => b.total - a.total || (a.seccion < b.seccion ? -1 : 1));
 }
 
 /** Guide entry of a mod: by Workshop id, then by file name. */
@@ -199,7 +230,7 @@ export function clasificar(sn, c, op = {}) {
   const salida = {
     archivo: sn.archivo, seccion: null, contenido: null, esParche: false, esSeparador: false, anclaje: null, fijo: null,
     posGuia: conocido?.p ?? null, porGuias: !!conocido, override: false, confianza: 'ninguna', puntos: 0, margen: 0,
-    revisar: false, motivos: [], alternativas: [],
+    ventaja: 0, revisar: false, motivos: [], opciones: [], alternativas: [], evidencia: [],
   };
 
   const fijo = c.fijos.find((f) => nombres.some((t) => f.re.test(t)) || f.re.test(archivo));
@@ -234,11 +265,11 @@ export function clasificar(sn, c, op = {}) {
   // For patches, what they patch decides the sub-section of the patches aisle.
   const sinParches = new Map([...puntos].filter(([k]) => macroDe(k) !== seccionParches));
   let el = elegir(esParche && !guiaParche ? sinParches : puntos, c);
-  const { minimoPuntos = 3, margenMinimo = 0.2 } = r.confianza || {};
+  const { minimoPuntos = 3 } = r.confianza || {};
   if (el && el.puntos < minimoPuntos) el = { ...el, seccion: null };
 
-  let res = { ...salida, posGuia: conocido?.p ?? null, esParche, motivos };
-  if (el) Object.assign(res, { seccion: el.seccion, puntos: el.puntos, margen: el.margen, alternativas: el.alternativas });
+  let res = { ...salida, posGuia: conocido?.p ?? null, esParche, motivos, evidencia: agruparEvidencia(motivos) };
+  if (el) Object.assign(res, { seccion: el.seccion, puntos: el.puntos, margen: el.margen, ventaja: el.ventaja, opciones: el.opciones, alternativas: el.alternativas });
   if (esParche && r.parches && !guiaParche) {
     const mapa = r.parches.mapa || {};
     const destino = (res.seccion && (mapa[res.seccion] || mapa[macroDe(res.seccion)])) || seccionParches;
@@ -249,8 +280,8 @@ export function clasificar(sn, c, op = {}) {
     res.revisar = true;
     res.motivos = [{ fuente: 'sin-clasificar', puntos: res.puntos, detalle: `sin evidencia suficiente (menos de ${minimoPuntos} puntos)` }, ...motivos];
   } else {
-    res.revisar = res.margen < margenMinimo;
-    res.confianza = res.revisar ? 'baja' : res.margen >= 0.5 && res.puntos >= 10 ? 'alta' : 'media';
+    res.confianza = nivelConfianza(res, r.confianza);
+    res.revisar = res.confianza === 'baja';
   }
 
   if (anclaje) {

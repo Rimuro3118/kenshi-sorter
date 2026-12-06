@@ -27,7 +27,11 @@
   },
   "confianza": {
     "minimoPuntos": 3,
-    "margenMinimo": 0.2
+    "margenMinimo": 0.2,
+    "margenAlto": 0.5,
+    "ventajaMinima": 3,
+    "ventajaAlta": 10,
+    "descripcion": "Confianza por la ventaja de la sección ganadora sobre la segunda: margen = (1.ª − 2.ª) / 1.ª y ventaja = 1.ª − 2.ª en puntos. Alta: margen ≥ margenAlto y ventaja ≥ ventajaAlta. Media: margen ≥ margenMinimo y ventaja ≥ ventajaMinima. Si no, baja (no se mueve hasta que la confirmes). Menos de minimoPuntos en la ganadora: sin clasificar."
   },
   "tagsIgnorados": [
     "Gameplay",
@@ -36,11 +40,11 @@
   ],
   "anclajes": [
     {
-      "workshopId": null,
+      "workshopId": "1358096888",
       "archivo": "reactive world.mod",
       "seccion": "8.2",
       "posicion": 0.9,
-      "fuente": "Overhaul anclado (guía UWE + RW: Reactive World antes que UWE). Id de Workshop por confirmar."
+      "fuente": "Overhaul anclado (guía UWE + RW: Reactive World antes que UWE)"
     },
     {
       "workshopId": "1880985984",
@@ -50,11 +54,11 @@
       "fuente": "Overhaul anclado (MEGA, Fancy)"
     },
     {
-      "workshopId": null,
+      "workshopId": "2228579107",
       "archivo": "genesis.mod",
       "seccion": "8.2",
       "posicion": 0.94,
-      "fuente": "Overhaul anclado. Id de Workshop por confirmar."
+      "fuente": "Overhaul anclado"
     },
     {
       "workshopId": "2142406806",
