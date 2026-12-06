@@ -1,0 +1,24 @@
+{
+  "name": "kenshi-sorter",
+  "version": "0.1.0",
+  "description": "Núcleo de BEEP Kenshi Mod Sorter: analiza archivos .mod de Kenshi y propone el orden de mods.cfg. Herramienta externa: no consume recursos durante la partida.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/cli.js",
+    "test": "node --test",
+    "test:watch": "node --test --watch"
+  },
+  "files": [
+    "src",
+    "data"
+  ],
+  "license": "MIT",
+  "private": true
+}

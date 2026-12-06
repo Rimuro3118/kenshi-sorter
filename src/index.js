@@ -1,0 +1,21 @@
+// Public API of the kenshi-sorter core (phase 1: reading, fingerprints, cache, base content).
+export {
+  FORMATO_PARSER,
+  MAX_TEXTO,
+  TIPOS,
+  ErrorFormato,
+  leerModBuffer,
+  leerArchivoMod,
+  clasificarOrigenes,
+  origenDe,
+  listaCabecera,
+  leerExtraCabeceraV17,
+  leerFlags,
+  leerDatosReferencia,
+  decodificarTexto,
+} from './parser.js';
+export { sha256, huellaArchivo, compararHuellas } from './huella.js';
+export { CacheMods, dirCachePorDefecto } from './cache.js';
+export { obtenerBase, conjuntoBase, listarArchivosBase, BASE_MINIMA, FORMATO_BASE } from './base.js';
+export { ordenarClaves, aJsonEstable, escribirJsonAtomico, leerJson } from './json.js';
+export { rutasPorDefecto, listarMods } from './rutas.js';
