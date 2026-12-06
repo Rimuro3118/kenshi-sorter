@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clasificarOrigenes } from './parser.js';
+import { overridePara } from './overrides.js';
 
 /** Parses the text of mods.cfg: one file name per line (CRLF or LF), blanks ignored. Pure. */
 export function parsearModsCfg(texto) {
@@ -28,9 +29,9 @@ export function leerModsCfg(gamePath) {
  * @param {string[]} ordenActual  mods.cfg lines
  * @param {Set<string>} base  base-game origins
  * @param {{ secciones?: Record<string, {seccion:string|null, confianza?:any, posGuia?:number|null,
- *           anclaje?:object|null, fijo?:string|null, titulo?:string}>,
- *           overrides?: Record<string, object> }} [extra]  classifier output and user overrides
- *           (keyed by lowercase file name), both optional
+ *           anclaje?:object|null, fijo?:string|null, titulo?:string, workshopId?:string|null}>,
+ *           overrides?: { mods: Record<string, object> } }} [extra]  classifier output (keyed by
+ *           lowercase file name) and the contents of overrides.json, both optional
  */
 export function construirEntradas(leidos, ordenActual, base, extra = {}) {
   const pos = new Map(ordenActual.map((f, i) => [f.toLowerCase(), i]));
@@ -46,7 +47,7 @@ export function construirEntradas(leidos, ordenActual, base, extra = {}) {
       anclaje: c.anclaje ?? null,
       fijo: c.fijo ?? null,
       titulo: c.titulo ?? '',
-      override: (extra.overrides || {})[clave] ?? null,
+      override: overridePara(extra.overrides, { workshopId: m.workshopId || c.workshopId, archivo: m.archivo }),
       dependencias: [],
       duenosEditados: {},
       registros: { total: 0, ediciones: 0 },

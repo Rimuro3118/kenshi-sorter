@@ -4,7 +4,7 @@ Núcleo de **BEEP Kenshi Mod Sorter**: analiza archivos `.mod` de Kenshi y propo
 `mods.cfg`. Es una herramienta externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
 Node.js ≥ 20, ES Modules, sin dependencias.
 
-## Estado: fases 1 (lectura) y 2 (ordenador)
+## Estado: fases 1 (lectura), 2 (ordenador) y 3 (clasificador)
 
 | Módulo | Qué hace |
 |---|---|
@@ -16,6 +16,9 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/lectura.js` | Lectura en lote: un archivo dañado queda "ilegible" con aviso y el resto sigue. Codificación UTF-8 con respaldo Windows-1252 por archivo. |
 | `src/ordenador.js` | Un solo Kahn con cola de prioridad: requisitos duros > overrides > aristas blandas; parches pegados al padre (addon antes que fix); ciclos rotos de forma determinista. |
 | `src/entradas.js` | Lee `mods.cfg` y convierte los mods leídos en la entrada del ordenador. |
+| `src/condiciones.js` | Condiciones de `secciones.json`: listas anidables `todos` / `alguno` / `ninguno` con átomos (`registro`, `nuevo`, `editado`, `proporcion`, `tag`, `titulo`, `texto`, `archivo`, `dependencias`, `registros`). Sin expresiones de texto. |
+| `src/senales.js` | Señales de cada mod: registros por tipo, título y tags del `.info` (sin conexión), descripción y archivos de su carpeta. |
+| `src/clasificador.js` | Sección de cada mod: override > anclaje (id de Workshop o nombre) > puntos (guías > registros > tags > archivos > palabras). Sin evidencia suficiente = "sin clasificar". |
 | `src/overrides.js` | `overrides.json` del usuario; "fijar" guarda el vecino de arriba en el momento de fijar. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
@@ -25,11 +28,16 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 npm test                                  # pruebas (las de tu instalación real se omiten si Kenshi no está)
 npm start -- base  [--juego <ruta>]       # genera/actualiza base.json
 npm start -- leer  [--juego <ruta>] [--workshop <ruta>] [--salida <json>] [mod.mod ...]
-npm start -- ordenar [--todos]             # propuesta de orden con el motivo de cada posición (no escribe mods.cfg)
+npm start -- ordenar [--todos] [--sin-guias] [--overrides <json>]   # clasifica y propone el orden con el motivo de cada posición (no escribe mods.cfg)
 ```
 
 Caché por defecto: `%LOCALAPPDATA%\kenshi-sorter\cache` (opción `--cache`).
 Variables opcionales: `KENSHI_PATH`, `KENSHI_WORKSHOP`.
+
+## Datos
+
+- `data/secciones.json`: las 12 macrosecciones KLOO con sus subsecciones, pesos, condiciones, anclajes, parches, separadores y fijos. Cambiar secciones no requiere tocar el código.
+- `data/conocimiento.json`: votos de guías del Workshop (por id y por nombre de archivo) y posición relativa dentro de la sección.
 
 ## Partes del formato NO CONFIRMADAS
 

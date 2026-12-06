@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Command line (phase 1). Read-only: it never writes mods.cfg.
+ * Command line. Read-only: it never writes mods.cfg.
  *
  *   npm start -- base   [--juego <ruta Kenshi>]
  *       Generates / refreshes base.json from <Kenshi>/data and prints a summary line.
  *   npm start -- leer   [--juego <ruta>] [--workshop <ruta 233860>] [--salida <archivo.json>] [ruta.mod ...]
  *       Reads the given .mod files (or every installed mod) through the cache and writes a report
  *       with header, record origins and parse health. Prints one summary line.
- *   npm start -- ordenar [--juego <ruta>] [--workshop <ruta>] [--todos] [--salida <archivo.json>]
- *       Proposes an order for the mods in mods.cfg (--todos: also installed mods not in mods.cfg)
- *       and writes the report with the reason for every position. Never writes mods.cfg.
- *       Phase 2: there is no classifier yet, so every mod is "unclassified" and only hard
- *       requirements and soft edges can move it.
+ *   npm start -- ordenar [--juego <ruta>] [--workshop <ruta>] [--todos] [--sin-guias]
+ *                        [--overrides <overrides.json>] [--salida <archivo.json>]
+ *       Classifies and proposes an order for the mods in mods.cfg (--todos: also installed mods
+ *       not in mods.cfg) and writes the report with the section and the reason for every position.
+ *       Never writes mods.cfg. overrides.json default: next to the cache folder.
  *
  * Common options: --cache <carpeta> (default: %LOCALAPPDATA%\kenshi-sorter\cache)
  */
@@ -24,6 +24,9 @@ import { escribirJsonAtomico } from './json.js';
 import { leerMods } from './lectura.js';
 import { leerModsCfg, construirEntradas } from './entradas.js';
 import { ordenar } from './ordenador.js';
+import { cargarReglas, clasificarTodos } from './clasificador.js';
+import { construirSenales, leerInfo, listarArchivosMod } from './senales.js';
+import { leerOverrides } from './overrides.js';
 
 const args = process.argv.slice(2);
 const comando = args[0];
@@ -118,15 +121,24 @@ function cmdOrdenar() {
   const lectura = leerMods(objetivos, { cache });
   // Current positions count only the mods that are present, so a missing line is not a "move".
   const cfgPresentes = cfg.filter((f) => porNombre.has(f.toLowerCase()));
-  const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase);
+  const overrides = leerOverrides(opcion('--overrides') || path.join(dirCache, '..', 'overrides.json'));
+  const senales = lectura.mods.map((m) => construirSenales(m, setBase, { info: leerInfo(m.ruta), archivos: listarArchivosMod(m.ruta) }));
+  const clasificacion = clasificarTodos(senales, cargarReglas(), { overrides, usarGuias: !args.includes('--sin-guias') });
+  const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase, { secciones: clasificacion, overrides });
   const r = ordenar(entradas, { base: setBase });
   const avisos = [...avisosExtra, ...lectura.avisos, ...r.avisos];
 
   const salida = opcion('--salida') || path.join(dirCache, '..', 'informe-orden.json');
-  escribirJsonAtomico(salida, { ordenActual: cfgPresentes, orden: r.orden, detalle: r.detalle, avisos, descartadas: r.descartadas });
+  const detalle = r.detalle.map((d) => {
+    const c = clasificacion[d.archivo.toLowerCase()];
+    return { ...d, titulo: c.titulo, confianza: c.confianza, puntos: c.puntos, porGuias: c.porGuias, esParche: c.esParche, contenido: c.contenido, clasificacion: c.motivos, alternativas: c.alternativas };
+  });
+  escribirJsonAtomico(salida, { ordenActual: cfgPresentes, orden: r.orden, detalle, avisos, descartadas: r.descartadas });
   console.log(JSON.stringify({
     salida,
     mods: r.orden.length,
+    clasificados: r.detalle.filter((d) => d.seccion != null && !d.seccionHeredada).length,
+    porConfianza: Object.fromEntries(['alta', 'media', 'baja', 'ninguna'].map((k) => [k, Object.values(clasificacion).filter((c) => c.confianza === k).length])),
     movidos: r.detalle.filter((d) => d.antes !== d.posicion).map((d) => `${d.archivo}: ${d.antes ?? 'nuevo'} → ${d.posicion} (${d.motivos.join('; ')})`),
     avisos: avisos.map((a) => `${a.nivel}: ${a.texto}`),
   }));
