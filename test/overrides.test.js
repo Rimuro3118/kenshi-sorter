@@ -38,3 +38,11 @@ test('clave y búsqueda: id de Workshop primero, luego nombre de archivo', () =>
   assert.deepEqual(overridePara(d, { workshopId: '99', archivo: 'B.mod' }), { seccion: '2' });
   assert.equal(overridePara(d, { archivo: 'C.mod' }), null);
 });
+
+test('ponerDespues: añade sin duplicar y quita el antesDe contrario', async () => {
+  const { ponerDespues } = await import('../src/overrides.js');
+  let d = { version: 1, mods: { m: { antesDe: ['X.mod', 'Y.mod'] } } };
+  d = ponerDespues(d, 'm', 'X.mod');
+  d = ponerDespues(d, 'm', 'x.mod');
+  assert.deepEqual(d.mods.m, { antesDe: ['Y.mod'], despuesDe: ['x.mod'] });
+});

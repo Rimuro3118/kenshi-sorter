@@ -16,6 +16,8 @@
  *       closed. Makes a backup mods.cfg.AAAAMMDD-HHMMSS.bak first (keeps the 10 newest).
  *   npm start -- confirmar "<mod>" [--seccion <código>]
  *       Confirms the suggested section of a mod (or sets another one): writes overrides.json.
+ *   npm start -- despues "<mod>" "<otro mod>"
+ *       The first mod loads after the second (overrides.json "despuesDe"). Hard requirements win.
  *   npm start -- conflictos [--nivel rojo|ambar|verde]
  *       Field conflicts of the proposed order (same field, different values) and who wins. Writes
  *       informe-conflictos.json. Based on merge assumptions not verified yet (src/conflictos.js).
@@ -36,7 +38,7 @@ import { leerMods } from './lectura.js';
 import { analizarInstalacion } from './analisis.js';
 import { cargarReglas, clasificar, buscarConocido } from './clasificador.js';
 import { construirSenales, leerInfo, listarArchivosMod } from './senales.js';
-import { leerOverrides, guardarOverrides, ponerOverride, claveOverride } from './overrides.js';
+import { leerOverrides, guardarOverrides, ponerOverride, claveOverride, ponerDespues } from './overrides.js';
 import { escribirModsCfg, listarRespaldos, restaurarRespaldo, kenshiAbierto } from './aplicar.js';
 
 const args = process.argv.slice(2);
@@ -183,7 +185,8 @@ function cmdPreview() {
     const estado = a.conflictos.propuesto.supuestos.verificado ? 'verificados' : 'NO verificados';
     l.push('', `Conflictos por campo (supuestos de fusión ${estado}; gana el último en cargar):`);
     l.push(`  rojo ${p.rojo} · ámbar ${p.ambar} · verde ${p.verde}   (con el orden actual: rojo ${c.rojo} · ámbar ${c.ambar} · verde ${c.verde})`);
-    l.push(`  intencionales ${p.intencionales} (parches o traducciones de su propio requisito) · listas compartidas ${p.listasCompartidas} (se asumen sumadas)`);
+    l.push(`  fuera del semáforo: intencionales ${p.intencionales} (parches o traducciones de su requisito) · probablemente intencionales ${p.probablementeIntencionales} (el que gana trae editados objetos del otro)`);
+    l.push(`  listas compartidas ${p.listasCompartidas} (se asumen sumadas)`);
     for (const x of a.conflictos.propuesto.pares.slice(0, 5)) l.push(`  [${x.nivel}] ${x.a} y ${x.b}: ${x.campos} campos, gana ${x.gana}`);
     l.push(`  Detalle: npm start -- conflictos   (${rutaConflictos()})`);
   }
@@ -240,6 +243,25 @@ function cmdConfirmar() {
   console.log(JSON.stringify({ mod: m.archivo, clave, seccion, nombre: nombreSeccion, antes: previo?.seccion ?? null, overrides: ruta }));
 }
 
+function buscarInstalado(r, nombre) {
+  const k = String(nombre || '').toLowerCase().replace(/.mod$/, '');
+  const m = listarMods(r).find((x) => x.archivo.toLowerCase().replace(/.mod$/, '') === k || x.workshopId === nombre);
+  if (!m) throw new Error(`no encuentro el mod instalado "${nombre}" (usa el nombre del archivo .mod o el id de Workshop)`);
+  return m;
+}
+
+function cmdDespues() {
+  if (sueltos.length !== 2) throw new Error('uso: npm start -- despues "<mod>" "<otro mod>"');
+  const r = rutas();
+  const m = buscarInstalado(r, sueltos[0]);
+  const otro = buscarInstalado(r, sueltos[1]);
+  if (m.archivo === otro.archivo) throw new Error('los dos nombres son el mismo mod');
+  const ruta = rutaOverrides();
+  const clave = claveOverride({ workshopId: m.workshopId || leerInfo(m.ruta)?.workshopId, archivo: m.archivo });
+  const guardado = guardarOverrides(ruta, ponerDespues(leerOverrides(ruta), clave, otro.archivo));
+  console.log(JSON.stringify({ mod: m.archivo, clave, despuesDe: guardado.mods[clave].despuesDe, overrides: ruta }));
+}
+
 function cmdRespaldos() {
   const r = rutas();
   const lista = listarRespaldos(path.join(r.juego, 'data', 'mods.cfg'));
@@ -274,7 +296,7 @@ function cmdConflictos() {
   }));
 }
 
-const comandos = { conflictos: cmdConflictos, base: cmdBase, leer: cmdLeer, ordenar: cmdOrdenar, preview: cmdPreview, aplicar: cmdAplicar, confirmar: cmdConfirmar, respaldos: cmdRespaldos, restaurar: cmdRestaurar };
+const comandos = { conflictos: cmdConflictos, base: cmdBase, leer: cmdLeer, ordenar: cmdOrdenar, preview: cmdPreview, aplicar: cmdAplicar, confirmar: cmdConfirmar, despues: cmdDespues, respaldos: cmdRespaldos, restaurar: cmdRestaurar };
 if (!comandos[comando]) {
   console.error(`Uso: npm start -- <${Object.keys(comandos).join('|')}> [opciones]  (detalle en src/cli.js)`);
   process.exit(2);

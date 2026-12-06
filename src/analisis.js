@@ -4,6 +4,7 @@
  * in phase 6, by BEEP. It never writes mods.cfg; escribirModsCfg (aplicar.js) does, with the code.
  */
 import fs from 'node:fs';
+import { leerJson, escribirJsonAtomico } from './json.js';
 import path from 'node:path';
 import { listarMods } from './rutas.js';
 import { CacheMods } from './cache.js';
@@ -16,7 +17,9 @@ import { construirSenales, leerInfo, listarArchivosMod } from './senales.js';
 import { leerOverrides } from './overrides.js';
 import { compararHuellas } from './huella.js';
 import { planEscritura, diffOrden, fichaConfirmacion } from './aplicar.js';
-import { analizarConflictos, indiceVanilla, SUPUESTOS_FUSION } from './conflictos.js';
+import crypto from 'node:crypto';
+import { analizarConflictos, indiceVanilla, desdeTablas, SUPUESTOS_FUSION } from './conflictos.js';
+import { FORMATO_PARSER } from './parser.js';
 
 /** Base files in the order the game loads them (later ones win). */
 const ORDEN_BASE = ['gamedata.base', 'newwworld.mod', 'dialogue.mod', 'rebirth.mod'];
@@ -95,20 +98,35 @@ export function analizarInstalacion(rutas, op) {
     const compartidos = new Set([...veces].filter(([, n]) => n > 1).map(([id]) => id));
     const nombres = new Map();
     for (const m of lectura.mods) for (const x of m.datos?.registros || []) if (!nombres.has(x.stringID)) nombres.set(x.stringID, x.nombre);
-    const registrosBase = [];
-    const archivosBase = base.archivos.map((a) => a.nombre).sort((a, b) => {
-      const ia = ORDEN_BASE.indexOf(a.toLowerCase());
-      const ib = ORDEN_BASE.indexOf(b.toLowerCase());
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1);
-    });
-    for (const f of archivosBase) {
-      const r = cache.leer(path.join(rutas.juego, 'data', f), { campos: true });
-      if (r.ok) registrosBase.push(...r.datos.registros);
+    // Names of referenced objects (to show "ingredients → Hemp").
+    const referidos = new Set();
+    for (const m of lectura.mods) for (const x of m.datos?.registros || []) if (compartidos.has(x.stringID)) for (const ref of x.referencias || []) referidos.add(ref[1]);
+    // Vanilla values: reading the base files with fields is the slowest part, so the small index is
+    // cached, keyed by base.json's fingerprint (name + size + date of each file) and the objects asked.
+    const supuestos = op.supuestos || SUPUESTOS_FUSION;
+    const clave = crypto.createHash('sha256').update(JSON.stringify([FORMATO_PARSER, supuestos.listasSumadas, base.archivos, [...compartidos].sort(), [...referidos].sort()])).digest('hex');
+    const rutaVanilla = path.join(op.dirCache, '..', 'vanilla.json');
+    const guardado = leerJson(rutaVanilla, null);
+    let v;
+    if (guardado && guardado.clave === clave) {
+      v = desdeTablas(guardado.tablas);
+    } else {
+      const registrosBase = [];
+      const archivosBase = base.archivos.map((a) => a.nombre).sort((a, b) => {
+        const ia = ORDEN_BASE.indexOf(a.toLowerCase());
+        const ib = ORDEN_BASE.indexOf(b.toLowerCase());
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1);
+      });
+      for (const f of archivosBase) {
+        const r = cache.leer(path.join(rutas.juego, 'data', f), { campos: true });
+        if (r.ok) registrosBase.push(...r.datos.registros);
+      }
+      cache.guardar();
+      v = indiceVanilla(registrosBase, compartidos, supuestos, referidos);
+      escribirJsonAtomico(rutaVanilla, { clave, tablas: v.tablas }, { compacto: true });
     }
-    cache.guardar();
-    const v = indiceVanilla(registrosBase, compartidos, op.supuestos || SUPUESTOS_FUSION);
     const cfgConflictos = cargadas.reglas.r.conflictos || {};
-    const opc = { cfg: cfgConflictos, vanilla: v.vanilla, nombreDe: (id) => nombres.get(id) || v.nombreDe(id), supuestos: op.supuestos };
+    const opc = { cfg: cfgConflictos, vanilla: v.vanilla, nombreDe: (id) => nombres.get(id) || v.nombreDe(id), supuestos };
     conflictos = { propuesto: analizarConflictos(enOrden(r.orden), opc), actual: analizarConflictos(enOrden(cfgPresentes), { ...opc, maxDetalle: 0 }).resumen };
   }
 

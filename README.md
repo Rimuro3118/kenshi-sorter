@@ -21,7 +21,7 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/clasificador.js` | Sección de cada mod: override > anclaje (id de Workshop o nombre) > puntos (guías > registros > tags > archivos > palabras). Sin evidencia suficiente = "sin clasificar". |
 | `src/analisis.js` | Análisis completo de una instalación (lectura → clasificación → orden → plan de `mods.cfg` → diferencias → código de confirmación). Solo lectura; lo usan el CLI y BEEP. |
 | `src/aplicar.js` | Vista previa y escritura de `mods.cfg`: código de confirmación, Kenshi cerrado (`tasklist`), respaldo `mods.cfg.AAAAMMDD-HHMMSS.bak` (se guardan 10), escritura atómica conservando CRLF, restauración. |
-| `src/conflictos.js` | Conflictos por campo: mismo campo del mismo objeto con valores distintos, quién gana y semáforo rojo/ámbar/verde por tipo. Separa los intencionales (parches o traducciones de su requisito). Los supuestos de fusión están en `SUPUESTOS_FUSION`. |
+| `src/conflictos.js` | Conflictos por campo: mismo campo del mismo objeto con valores distintos, quién gana y semáforo rojo/ámbar/verde por tipo. Separa los intencionales (parches o traducciones de su requisito) y los probablemente intencionales (el que gana trae editados objetos del que pierde). El índice de valores vanilla se cachea en `vanilla.json` según la huella de `base.json`. Los supuestos de fusión están en `SUPUESTOS_FUSION`. |
 | `src/overrides.js` | `overrides.json` del usuario; "fijar" guarda el vecino de arriba en el momento de fijar. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
@@ -35,6 +35,7 @@ npm start -- ordenar [--todos] [--sin-guias] [--overrides <json>]   # clasifica 
 npm run preview [-- --todos]               # vista previa obligatoria: qué se mueve y por qué + código de confirmación
 npm start -- aplicar --confirmar <código>  # escribe mods.cfg (con respaldo; Kenshi debe estar cerrado)
 npm start -- confirmar "<mod>" [--seccion <código>]   # confirma la sección sugerida de un mod de confianza baja
+npm start -- despues "<mod>" "<otro>"   # override: el primero carga después del segundo
 npm start -- conflictos [--nivel rojo|ambar|verde]   # conflictos por campo del orden propuesto
 npm start -- respaldos                     # lista los respaldos de mods.cfg
 npm start -- restaurar [<archivo.bak>] [--si]   # restaura un respaldo (el más nuevo por defecto)
@@ -62,6 +63,10 @@ y marca cada conflicto como "no verificado" con la lista de supuestos de los que
 
 Para verificarlos: `node scripts/generar-pruebas-fusion.js` genera en `salida/pruebas-fusion` dos mods
 mínimos que editan el Pan; las instrucciones y el resultado esperado están en la cabecera del script.
+
+## Tareas futuras
+
+- Después de la prueba de fusión: generar un `.mod` de parche automático para los conflictos que el orden no pueda resolver (solo niveles verde, con los supuestos ya verificados).
 
 ## Datos
 

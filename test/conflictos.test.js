@@ -114,3 +114,30 @@ test('los mods de prueba de fusión dan exactamente los conflictos previstos', (
   ]);
   assert.equal(r.resumen.listasCompartidas, 1);
 });
+
+test('probablemente intencional: el que gana trae editados objetos del que pierde (sin declararlo)', () => {
+  const base = mod('Tiendas.mod', [
+    { tipo: 'ITEM', nombre: 'Plano', stringID: '1-Tiendas.mod' },
+    { tipo: 'SQUAD_TEMPLATE', nombre: 'Tienda', stringID: '9-gamedata.base', flags: FLAG, int: { 'vendors fill total amount': 100 } },
+  ]);
+  const encima = mod('Tiendas+.mod', [
+    { tipo: 'ITEM', nombre: 'Plano', stringID: '1-Tiendas.mod', flags: FLAG, int: { value: 5 } },
+    { tipo: 'SQUAD_TEMPLATE', nombre: 'Tienda', stringID: '9-gamedata.base', flags: FLAG, int: { 'vendors fill total amount': 300 } },
+  ]);
+  const otro = mod('Dinero.mod', [{ tipo: 'SQUAD_TEMPLATE', nombre: 'Tienda', stringID: '9-gamedata.base', flags: FLAG, int: { 'vendors fill total amount': 1 } }]);
+  let r = analizarConflictos([base, encima], { cfg: CFG });
+  assert.deepEqual([r.resumen.ambar, r.resumen.probablementeIntencionales], [0, 1]);
+  assert.equal(r.conflictos[0].probablementeIntencional, true);
+  assert.deepEqual(r.pares, []);
+  // a third mod with no relation keeps the conflict real
+  r = analizarConflictos([base, otro, encima], { cfg: CFG });
+  assert.deepEqual([r.resumen.ambar, r.resumen.probablementeIntencionales], [1, 0]);
+  // if the loser is the one carrying the other's objects, it is not "probable"
+  r = analizarConflictos([encima, base], { cfg: CFG });
+  assert.deepEqual([r.resumen.ambar, r.resumen.probablementeIntencionales], [1, 0]);
+});
+
+test('pares: dos mods que coinciden en un campo no cuentan como par en él', () => {
+  const r = analizarConflictos([mod('A.mod', [pan({ int: { value: 1 } })]), mod('B.mod', [pan({ int: { value: 1 } })]), mod('C.mod', [pan({ int: { value: 2 } })])], { cfg: CFG });
+  assert.deepEqual(r.pares.map((p) => `${p.a}-${p.b}`), ['A.mod-C.mod', 'B.mod-C.mod']);
+});

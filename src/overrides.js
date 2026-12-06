@@ -59,6 +59,14 @@ export function ponerOverride(datos, clave, cambio) {
   return { version: VERSION_OVERRIDES, mods };
 }
 
+/** Adds "load after" (pure): no duplicates, and removes the opposite "antesDe" for the same mod. */
+export function ponerDespues(datos, clave, otro) {
+  const o = (datos.mods || {})[clave] || {};
+  const igual = (x) => x.toLowerCase() === String(otro).toLowerCase();
+  const despuesDe = [...(o.despuesDe || []).filter((x) => !igual(x)), otro];
+  return ponerOverride(datos, clave, { despuesDe, antesDe: (o.antesDe || []).filter((x) => !igual(x)) });
+}
+
 /**
  * Pins a mod under the mod that is right above it now (pure).
  * @param {string[]} ordenActual  current mods.cfg order

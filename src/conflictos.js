@@ -5,6 +5,8 @@
  * with a given load order. Every conflict gets a traffic-light level from secciones.json
  * "conflictos" (by record type): verde (simple values of static objects), ambar (needs a human
  * decision), rojo (never patch automatically: dialogue, world states, towns, game starts...).
+ * Kept out of the traffic light: "intencional" (the winner declares the loser as a requirement)
+ * and "probablemente intencional" (the winner carries edited objects of the loser).
  *
  * How Kenshi merges two mods is NOT verified yet (test mods: scripts/generar-pruebas-fusion.js).
  * Every rule that depends on it reads SUPUESTOS_FUSION below, and every conflict lists the
@@ -67,6 +69,16 @@ export function camposTocados(datos, supuestos = SUPUESTOS_FUSION) {
   return out;
 }
 
+// Fields per mod are the same for the proposed and the current order: computed once per datos.
+const memo = new WeakMap();
+function tocadosMemo(datos, supuestos) {
+  const m = memo.get(datos);
+  if (m && m.supuestos === supuestos) return m.campos;
+  const campos = camposTocados(datos, supuestos);
+  memo.set(datos, { supuestos, campos });
+  return campos;
+}
+
 /**
  * @param {{ archivo:string, datos?:object, dependencias?:string[] }[]} mods  in load order
  * @param {{ cfg?: object, vanilla?: (objeto:string, campo:string) => string|undefined,
@@ -80,7 +92,7 @@ export function analizarConflictos(mods, op = {}) {
   const listas = new Map(); // "object|list" -> Set of mod indexes
   mods.forEach((m, i) => {
     if (!m.datos) return;
-    for (const [k, t] of camposTocados(m.datos, supuestos)) {
+    for (const [k, t] of tocadosMemo(m.datos, supuestos)) {
       if (!campos.has(k)) {
         campos.set(k, []);
         meta.set(k, t);
@@ -95,7 +107,17 @@ export function analizarConflictos(mods, op = {}) {
   });
 
   const deps = mods.map((m) => new Set((m.dependencias || []).map((d) => d.toLowerCase())));
-  const resumen = { verde: 0, ambar: 0, rojo: 0, intencionales: 0, objetos: 0, conRepiteVanilla: 0, listasCompartidas: 0 };
+  // Owners of the objects each mod carries edited (the relation behind the soft edge).
+  const duenos = mods.map((m) => {
+    const propio = m.archivo.toLowerCase();
+    const o = new Set();
+    for (const r of m.datos?.registros || []) {
+      const origen = String(r.stringID || '').toLowerCase().replace(/^[^-]*-/, '');
+      if (r.stringID && r.stringID.includes('-') && origen !== propio) o.add(origen);
+    }
+    return o;
+  });
+  const resumen = { verde: 0, ambar: 0, rojo: 0, intencionales: 0, probablementeIntencionales: 0, objetos: 0, conRepiteVanilla: 0, listasCompartidas: 0 };
   const objetos = new Set();
   const conflictos = [];
   const pares = new Map();
@@ -112,11 +134,15 @@ export function analizarConflictos(mods, op = {}) {
     // Intentional: the winner declares every other mod of the field as a requirement (a patch or
     // translation of them). Listed apart so it does not hide real collisions.
     const intencional = lista.every((x) => x.i === gana.i || deps[gana.i].has(mods[x.i].archivo.toLowerCase()));
+    // Probably intentional: the winner carries edited objects of every loser (built on top of it)
+    // without declaring it. Also kept out of the traffic light.
+    const probable = !intencional && lista.every((x) => x.i === gana.i || duenos[gana.i].has(mods[x.i].archivo.toLowerCase()));
     const nivel = nivelDe(m.tipo, op.cfg);
     const usa = ['gana-el-ultimo'];
     if (repiten.length) usa.push('repite-vanilla');
     if (m.lista) usa.push('listas-sumadas');
     if (intencional) resumen.intencionales++;
+    else if (probable) resumen.probablementeIntencionales++;
     else resumen[nivel]++;
     if (repiten.length) resumen.conRepiteVanilla++;
     objetos.add(m.objeto);
@@ -125,6 +151,7 @@ export function analizarConflictos(mods, op = {}) {
       conflictos.push({
         nivel,
         intencional,
+        probablementeIntencional: probable,
         tipo: m.tipo,
         objeto: m.nombre || m.objeto,
         id: m.objeto,
@@ -136,9 +163,10 @@ export function analizarConflictos(mods, op = {}) {
         verificado: supuestos.verificado,
       });
     }
-    if (intencional) continue;
+    if (intencional || probable) continue;
     for (let a = 0; a < lista.length; a++) {
       for (let b = a + 1; b < lista.length; b++) {
+        if (lista[a].valor === lista[b].valor) continue; // these two agree on this field
         const [x, y] = [lista[a].i, lista[b].i].sort((p, q) => p - q);
         const pk = `${x}|${y}`;
         const p = pares.get(pk) || { a: mods[x].archivo, b: mods[y].archivo, gana: mods[supuestos.ganaElUltimo ? y : x].archivo, campos: 0, nivel: 'verde' };
@@ -157,8 +185,8 @@ export function analizarConflictos(mods, op = {}) {
     supuestos: { ...supuestos },
     resumen,
     pares: [...pares.values()].sort((a, b) => porNivel(a, b) || b.campos - a.campos || (a.a < b.a ? -1 : 1)),
-    conflictos: conflictos.sort((a, b) => a.intencional - b.intencional || porNivel(a, b) || (a.objeto < b.objeto ? -1 : a.objeto > b.objeto ? 1 : 0) || (a.campo < b.campo ? -1 : 1)),
-    truncado: resumen.verde + resumen.ambar + resumen.rojo + resumen.intencionales > conflictos.length,
+    conflictos: conflictos.sort((a, b) => a.intencional - b.intencional || a.probablementeIntencional - b.probablementeIntencional || porNivel(a, b) || (a.objeto < b.objeto ? -1 : a.objeto > b.objeto ? 1 : 0) || (a.campo < b.campo ? -1 : 1)),
+    truncado: resumen.verde + resumen.ambar + resumen.rojo + resumen.intencionales + resumen.probablementeIntencionales > conflictos.length,
   };
 }
 
@@ -168,20 +196,29 @@ export function analizarConflictos(mods, op = {}) {
  * @param {object[]} registrosBase  records of the base files (in load order: later files win)
  * @param {Set<string>} [solo]  stringIDs of interest; all if omitted
  * @param {object} [supuestos]  the same assumptions used by analizarConflictos
+ * @param {Set<string>} [soloNombres]  stringIDs whose names are kept (all if omitted)
  */
-export function indiceVanilla(registrosBase, solo = null, supuestos = SUPUESTOS_FUSION) {
-  const idx = new Map();
-  const nombres = new Map();
+export function indiceVanilla(registrosBase, solo = null, supuestos = SUPUESTOS_FUSION, soloNombres = null) {
+  const valores = {};
+  const nombres = {};
   for (const r of registrosBase) {
-    nombres.set(r.stringID, r.nombre);
+    if (!soloNombres || soloNombres.has(r.stringID)) nombres[r.stringID] = r.nombre;
     if (solo && !solo.has(r.stringID)) continue;
-    const t = camposTocados({ registros: [r] }, supuestos);
-    if (!idx.has(r.stringID)) idx.set(r.stringID, new Map());
-    const m = idx.get(r.stringID);
-    for (const v of t.values()) m.set(v.campo, v.valor);
+    const m = (valores[r.stringID] ||= {});
+    for (const v of camposTocados({ registros: [r] }, supuestos).values()) m[v.campo] = v.valor;
   }
+  return desdeTablas({ valores, nombres });
+}
+
+/**
+ * The same lookups from plain tables ({ valores: {id: {campo: valor}}, nombres: {id: nombre} }),
+ * so the index can be cached as JSON; tablas is returned to save it.
+ */
+export function desdeTablas(tablas) {
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   return {
-    vanilla: (objeto, campo) => idx.get(objeto)?.get(campo),
-    nombreDe: (id) => nombres.get(id),
+    vanilla: (objeto, campo) => (has(tablas.valores, objeto) && has(tablas.valores[objeto], campo) ? tablas.valores[objeto][campo] : undefined),
+    nombreDe: (id) => (has(tablas.nombres, id) ? tablas.nombres[id] : undefined),
+    tablas,
   };
 }

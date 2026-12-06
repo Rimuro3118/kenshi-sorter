@@ -257,5 +257,5 @@ test('un mod fijo de confianza baja no separa a un padre de su parche pegado: ce
   assert.deepEqual(r.avisos, []);
   const d = r.detalle.find((x) => x.archivo === 'Dudoso.mod');
   assert.equal(d.seccion, null, 'sin sección heredada en el informe');
-  assert.match(d.motivos.join(' '), /cede su puesto para no separar a un mod de sus parches pegados/);
+  assert.match(d.motivos.join(' '), /cede su puesto para no separar a un mod de su padre o de sus parches pegados/);
 });

@@ -410,7 +410,7 @@ export function ordenar(mods, opciones = {}) {
     else if (m.posActual == null && m.seccion == null) motivos.push('nuevo sin clasificar: al final, para revisar');
     else if (fijoAbs[i] != null) {
       motivos.push(`confianza baja: se queda en su posición ${fijoAbs[i] + 1} (sugerida ${m.seccionSugerida}; confírmala para moverla)`);
-      if (colocadoEn[i] > fijoAbs[i] && listoDesde[i] <= fijoAbs[i]) motivos.push('cede su puesto para no separar a un mod de sus parches pegados');
+      if (colocadoEn[i] > fijoAbs[i] && listoDesde[i] <= fijoAbs[i]) motivos.push('cede su puesto para no separar a un mod de su padre o de sus parches pegados');
     }
     else if (m.seccion == null) motivos.push(efectiva[i].heredadaDe ? `sin clasificar: conserva su lugar junto a ${efectiva[i].heredadaDe}` : 'sin clasificar: conserva su lugar');
     else motivos.push(`sección ${m.seccion}`);
