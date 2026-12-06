@@ -7,6 +7,11 @@
  *   npm start -- leer   [--juego <ruta>] [--workshop <ruta 233860>] [--salida <archivo.json>] [ruta.mod ...]
  *       Reads the given .mod files (or every installed mod) through the cache and writes a report
  *       with header, record origins and parse health. Prints one summary line.
+ *   npm start -- ordenar [--juego <ruta>] [--workshop <ruta>] [--todos] [--salida <archivo.json>]
+ *       Proposes an order for the mods in mods.cfg (--todos: also installed mods not in mods.cfg)
+ *       and writes the report with the reason for every position. Never writes mods.cfg.
+ *       Phase 2: there is no classifier yet, so every mod is "unclassified" and only hard
+ *       requirements and soft edges can move it.
  *
  * Common options: --cache <carpeta> (default: %LOCALAPPDATA%\kenshi-sorter\cache)
  */
@@ -17,6 +22,8 @@ import { obtenerBase, conjuntoBase } from './base.js';
 import { clasificarOrigenes } from './parser.js';
 import { escribirJsonAtomico } from './json.js';
 import { leerMods } from './lectura.js';
+import { leerModsCfg, construirEntradas } from './entradas.js';
+import { ordenar } from './ordenador.js';
 
 const args = process.argv.slice(2);
 const comando = args[0];
@@ -93,9 +100,41 @@ function cmdLeer() {
   }));
 }
 
-const comandos = { base: cmdBase, leer: cmdLeer };
+function cmdOrdenar() {
+  const { rutas, dirCache, cache, base } = preparar();
+  const setBase = conjuntoBase(base);
+  const cfg = leerModsCfg(rutas.juego);
+  const instalados = listarMods(rutas);
+  const porNombre = new Map(instalados.map((m) => [m.archivo.toLowerCase(), m]));
+  const avisosExtra = [];
+  const objetivos = [];
+  for (const f of cfg) {
+    const m = porNombre.get(f.toLowerCase());
+    if (m) objetivos.push(m);
+    else avisosExtra.push({ nivel: 'aviso', tipo: 'en-cfg-no-instalado', mods: [f], texto: `${f} está en mods.cfg pero no está instalado; se omite.` });
+  }
+  if (args.includes('--todos')) for (const m of instalados) if (!objetivos.includes(m)) objetivos.push(m);
+
+  const lectura = leerMods(objetivos, { cache });
+  // Current positions count only the mods that are present, so a missing line is not a "move".
+  const cfgPresentes = cfg.filter((f) => porNombre.has(f.toLowerCase()));
+  const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase);
+  const r = ordenar(entradas, { base: setBase });
+  const avisos = [...avisosExtra, ...lectura.avisos, ...r.avisos];
+
+  const salida = opcion('--salida') || path.join(dirCache, '..', 'informe-orden.json');
+  escribirJsonAtomico(salida, { ordenActual: cfgPresentes, orden: r.orden, detalle: r.detalle, avisos, descartadas: r.descartadas });
+  console.log(JSON.stringify({
+    salida,
+    mods: r.orden.length,
+    movidos: r.detalle.filter((d) => d.antes !== d.posicion).map((d) => `${d.archivo}: ${d.antes ?? 'nuevo'} → ${d.posicion} (${d.motivos.join('; ')})`),
+    avisos: avisos.map((a) => `${a.nivel}: ${a.texto}`),
+  }));
+}
+
+const comandos = { base: cmdBase, leer: cmdLeer, ordenar: cmdOrdenar };
 if (!comandos[comando]) {
-  console.error('Uso: npm start -- <base|leer> [--juego <ruta>] [--workshop <ruta>] [--cache <carpeta>] [--salida <json>] [ruta.mod ...]');
+  console.error('Uso: npm start -- <base|leer|ordenar> [--juego <ruta>] [--workshop <ruta>] [--cache <carpeta>] [--salida <json>] [ruta.mod ...]');
   process.exit(2);
 }
 try {

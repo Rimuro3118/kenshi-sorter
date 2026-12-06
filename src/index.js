@@ -22,3 +22,5 @@ export { obtenerBase, conjuntoBase, listarArchivosBase, BASE_MINIMA, FORMATO_BAS
 export { ordenarClaves, aJsonEstable, escribirJsonAtomico, leerJson } from './json.js';
 export { rutasPorDefecto, listarMods } from './rutas.js';
 export { leerMods } from './lectura.js';
+export { ordenar, tipoHermano, compararSecciones, REGEX_FIX } from './ordenador.js';
+export { parsearModsCfg, leerModsCfg, construirEntradas } from './entradas.js';

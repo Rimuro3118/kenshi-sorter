@@ -4,7 +4,7 @@ Núcleo de **BEEP Kenshi Mod Sorter**: analiza archivos `.mod` de Kenshi y propo
 `mods.cfg`. Es una herramienta externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
 Node.js ≥ 20, ES Modules, sin dependencias.
 
-## Estado: fase 1 (lectura)
+## Estado: fases 1 (lectura) y 2 (ordenador)
 
 | Módulo | Qué hace |
 |---|---|
@@ -13,6 +13,9 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/cache.js` | Caché en disco por hash + formato del parser; escritura atómica. |
 | `src/base.js` | Genera `base.json` desde `<Kenshi>/data`: archivos base + orígenes internos (p. ej. `ark haircuts.mod`). |
 | `src/rutas.js` | Localiza Kenshi y los mods (locales y de Workshop). Sin red. |
+| `src/lectura.js` | Lectura en lote: un archivo dañado queda "ilegible" con aviso y el resto sigue. Codificación UTF-8 con respaldo Windows-1252 por archivo. |
+| `src/ordenador.js` | Un solo Kahn con cola de prioridad: requisitos duros > overrides > aristas blandas; parches pegados al padre (addon antes que fix); ciclos rotos de forma determinista. |
+| `src/entradas.js` | Lee `mods.cfg` y convierte los mods leídos en la entrada del ordenador. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
 ## Comandos
@@ -21,6 +24,7 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 npm test                                  # pruebas (las de tu instalación real se omiten si Kenshi no está)
 npm start -- base  [--juego <ruta>]       # genera/actualiza base.json
 npm start -- leer  [--juego <ruta>] [--workshop <ruta>] [--salida <json>] [mod.mod ...]
+npm start -- ordenar [--todos]             # propuesta de orden con el motivo de cada posición (no escribe mods.cfg)
 ```
 
 Caché por defecto: `%LOCALAPPDATA%\kenshi-sorter\cache` (opción `--cache`).
