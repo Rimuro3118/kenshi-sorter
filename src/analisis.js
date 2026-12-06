@@ -1,0 +1,99 @@
+/**
+ * Full analysis of an installation (read-only): read mods -> classify -> sort -> plan the new
+ * mods.cfg -> diff with the reason for every move -> confirmation code. Shared by the CLI and,
+ * in phase 6, by BEEP. It never writes mods.cfg; escribirModsCfg (aplicar.js) does, with the code.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { listarMods } from './rutas.js';
+import { CacheMods } from './cache.js';
+import { obtenerBase, conjuntoBase } from './base.js';
+import { leerMods } from './lectura.js';
+import { parsearModsCfg, construirEntradas } from './entradas.js';
+import { ordenar } from './ordenador.js';
+import { cargarReglas, clasificarTodos } from './clasificador.js';
+import { construirSenales, leerInfo, listarArchivosMod } from './senales.js';
+import { leerOverrides } from './overrides.js';
+import { compararHuellas } from './huella.js';
+import { planEscritura, diffOrden, fichaConfirmacion } from './aplicar.js';
+
+/**
+ * @param {{ juego:string, workshop?:string|null }} rutas
+ * @param {{ dirCache:string, todos?:boolean, usarGuias?:boolean, rutaOverrides?:string,
+ *           huellasAnteriores?:Record<string,{sha256:string}>|null, reglas?:object }} op
+ */
+export function analizarInstalacion(rutas, op) {
+  if (!rutas.juego) throw new Error('Kenshi no encontrado: usa --juego <ruta>');
+  const t0 = performance.now();
+  const cache = new CacheMods(op.dirCache);
+  const base = obtenerBase(rutas.juego, { ruta: path.join(op.dirCache, '..', 'base.json'), cache });
+  const setBase = conjuntoBase(base);
+  const rutaCfg = path.join(rutas.juego, 'data', 'mods.cfg');
+  const textoCfg = fs.existsSync(rutaCfg) ? fs.readFileSync(rutaCfg, 'utf8') : '';
+  const cfg = parsearModsCfg(textoCfg);
+
+  const instalados = listarMods(rutas);
+  const porNombre = new Map(instalados.map((m) => [m.archivo.toLowerCase(), m]));
+  const avisos = [];
+  const objetivos = [];
+  for (const f of cfg) {
+    const m = porNombre.get(f.toLowerCase());
+    if (m) objetivos.push(m);
+    else avisos.push({ nivel: 'aviso', tipo: 'en-cfg-no-instalado', mods: [f], texto: `${f} está en mods.cfg pero no está instalado; su línea se conserva.` });
+  }
+  if (op.todos) for (const m of instalados) if (!objetivos.includes(m)) objetivos.push(m);
+
+  const lectura = leerMods(objetivos, { cache });
+  cache.guardar();
+  avisos.push(...lectura.avisos);
+  // Current positions count only the mods that are present, so a missing line is not a "move".
+  const cfgPresentes = cfg.filter((f) => porNombre.has(f.toLowerCase()));
+  const overrides = leerOverrides(op.rutaOverrides);
+  const senales = lectura.mods.map((m) => construirSenales(m, setBase, { info: leerInfo(m.ruta), archivos: listarArchivosMod(m.ruta) }));
+  const clasificacion = clasificarTodos(senales, op.reglas || cargarReglas(), { overrides, usarGuias: op.usarGuias !== false });
+  const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase, { secciones: clasificacion, overrides });
+  const r = ordenar(entradas, { base: setBase });
+  avisos.push(...r.avisos);
+
+  const huellas = Object.fromEntries(lectura.mods.filter((m) => m.huella).map((m) => [m.archivo.toLowerCase(), m.huella]));
+  const cambios = op.huellasAnteriores ? compararHuellas(op.huellasAnteriores, huellas) : null;
+
+  const detalle = r.detalle.map((d) => {
+    const c = clasificacion[d.archivo.toLowerCase()];
+    return {
+      ...d,
+      titulo: c.titulo,
+      workshopId: c.workshopId,
+      confianza: c.confianza,
+      puntos: c.puntos,
+      ventaja: c.ventaja,
+      opciones: c.opciones,
+      porGuias: c.porGuias,
+      esParche: c.esParche,
+      contenido: c.contenido,
+      clasificacion: c.motivos,
+      evidencia: c.evidencia,
+      cambiadoDesdeUltimoAnalisis: !!cambios && cambios.cambiados.includes(d.archivo.toLowerCase()),
+    };
+  });
+
+  const fijosAlFinal = new Set(Object.values(clasificacion).filter((c) => c.fijo === 'ultimo').map((c) => c.archivo.toLowerCase()));
+  const plan = planEscritura(cfg, r.orden, fijosAlFinal);
+  const diff = diffOrden(cfg, plan.lineas, detalle, { cambiados: cambios?.cambiados });
+  return {
+    rutaCfg,
+    ordenActual: cfg,
+    orden: r.orden,
+    lineas: plan.lineas,
+    detalle,
+    avisos,
+    descartadas: r.descartadas,
+    diff,
+    // With --todos the proposal activates installed mods that are not in mods.cfg: never written.
+    escribible: !op.todos,
+    ficha: fichaConfirmacion(textoCfg, plan.lineas),
+    huellas,
+    cambios,
+    ms: Math.round(performance.now() - t0),
+  };
+}

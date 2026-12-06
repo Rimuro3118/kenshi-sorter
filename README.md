@@ -4,7 +4,7 @@ Núcleo de **BEEP Kenshi Mod Sorter**: analiza archivos `.mod` de Kenshi y propo
 `mods.cfg`. Es una herramienta externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
 Node.js ≥ 20, ES Modules, sin dependencias.
 
-## Estado: fases 1 (lectura), 2 (ordenador) y 3 (clasificador)
+## Estado: fases 1 a 4 (lectura, ordenador, clasificador, vista previa y escritura)
 
 | Módulo | Qué hace |
 |---|---|
@@ -19,6 +19,8 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/condiciones.js` | Condiciones de `secciones.json`: listas anidables `todos` / `alguno` / `ninguno` con átomos (`registro`, `nuevo`, `editado`, `proporcion`, `tag`, `titulo`, `texto`, `archivo`, `dependencias`, `registros`). Sin expresiones de texto. |
 | `src/senales.js` | Señales de cada mod: registros por tipo, título y tags del `.info` (sin conexión), descripción y archivos de su carpeta. |
 | `src/clasificador.js` | Sección de cada mod: override > anclaje (id de Workshop o nombre) > puntos (guías > registros > tags > archivos > palabras). Sin evidencia suficiente = "sin clasificar". |
+| `src/analisis.js` | Análisis completo de una instalación (lectura → clasificación → orden → plan de `mods.cfg` → diferencias → código de confirmación). Solo lectura; lo usan el CLI y BEEP. |
+| `src/aplicar.js` | Vista previa y escritura de `mods.cfg`: código de confirmación, Kenshi cerrado (`tasklist`), respaldo `mods.cfg.AAAAMMDD-HHMMSS.bak` (se guardan 10), escritura atómica conservando CRLF, restauración. |
 | `src/overrides.js` | `overrides.json` del usuario; "fijar" guarda el vecino de arriba en el momento de fijar. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
@@ -28,11 +30,23 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 npm test                                  # pruebas (las de tu instalación real se omiten si Kenshi no está)
 npm start -- base  [--juego <ruta>]       # genera/actualiza base.json
 npm start -- leer  [--juego <ruta>] [--workshop <ruta>] [--salida <json>] [mod.mod ...]
-npm start -- ordenar [--todos] [--sin-guias] [--overrides <json>]   # clasifica y propone el orden con el motivo de cada posición (no escribe mods.cfg)
+npm start -- ordenar [--todos] [--sin-guias] [--overrides <json>]   # clasifica y ordena; informe JSON
+npm run preview [-- --todos]               # vista previa obligatoria: qué se mueve y por qué + código de confirmación
+npm start -- aplicar --confirmar <código>  # escribe mods.cfg (con respaldo; Kenshi debe estar cerrado)
+npm start -- confirmar "<mod>" [--seccion <código>]   # confirma la sección sugerida de un mod de confianza baja
+npm start -- respaldos                     # lista los respaldos de mods.cfg
+npm start -- restaurar [<archivo.bak>] [--si]   # restaura un respaldo (el más nuevo por defecto)
 ```
 
 Caché por defecto: `%LOCALAPPDATA%\kenshi-sorter\cache` (opción `--cache`).
 Variables opcionales: `KENSHI_PATH`, `KENSHI_WORKSHOP`.
+
+## Reglas de seguridad al escribir
+
+- Nada se escribe sin vista previa: `aplicar` exige el código que imprime `preview`, y lo rechaza si `mods.cfg` o la propuesta cambiaron desde entonces.
+- No escribe con `kenshi_x64.exe` abierto; si no puede comprobarlo, tampoco escribe.
+- Las líneas de `mods.cfg` de mods no instalados se conservan. Con `--todos` (que activaría mods) no se puede aplicar.
+- Un mod con confianza baja no se mueve: se informa la sección sugerida hasta que la confirmes con `confirmar`.
 
 ## Datos
 
