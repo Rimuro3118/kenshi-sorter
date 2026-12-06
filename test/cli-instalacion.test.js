@@ -39,10 +39,11 @@ function instalacion() {
 test('analizarInstalacion: baja confianza no se mueve, parche pegado, línea no instalada conservada', () => {
   const x = instalacion();
   const a = analizarInstalacion({ juego: x.juego, workshop: x.workshop }, { dirCache: x.cache, rutaOverrides: x.overrides });
-  assert.deepEqual(a.lineas, ['Peinados.mod', 'Armaduras.mod', 'Armaduras patch.mod', 'Dudoso.mod', 'NoInstalado.mod']);
+  assert.deepEqual(a.lineas, ['Peinados.mod', 'Dudoso.mod', 'Armaduras.mod', 'Armaduras patch.mod', 'NoInstalado.mod']);
   const dudoso = a.detalle.find((d) => d.archivo === 'Dudoso.mod');
   assert.equal(dudoso.confianza, 'baja');
   assert.ok(dudoso.seccionSugerida, 'sugerida, sin aplicar');
+  assert.equal(dudoso.fijoEnPosicion, 2, 'se queda en su posición de mods.cfg');
   assert.equal(dudoso.opciones.length, 2, 'las dos primeras opciones');
   assert.ok(dudoso.evidencia.length >= 2, 'evidencia por sección');
   assert.equal(a.escribible, true);
@@ -61,7 +62,7 @@ test('CLI: preview -> aplicar con el código -> confirmar -> restaurar', { skip:
   assert.throws(() => x.cli('aplicar', '--confirmar', '0000000000'), /no coincide/);
   const r = JSON.parse(x.cli('aplicar', '--confirmar', ficha));
   assert.equal(r.escrito, true);
-  assert.equal(fs.readFileSync(x.cfg, 'utf8'), 'Peinados.mod\r\nArmaduras.mod\r\nArmaduras patch.mod\r\nDudoso.mod\r\nNoInstalado.mod\r\n');
+  assert.equal(fs.readFileSync(x.cfg, 'utf8'), 'Peinados.mod\r\nDudoso.mod\r\nArmaduras.mod\r\nArmaduras patch.mod\r\nNoInstalado.mod\r\n');
   assert.equal(fs.readFileSync(r.respaldo, 'utf8'), original);
 
   // confirm the suggestion of the low-confidence mod: it becomes an override and can move

@@ -201,11 +201,35 @@ test('nombres repetidos en la entrada => error claro', () => {
   assert.throws(() => ordenar([m('A.mod', '1', 0), m('a.mod', '1', 1)]), /mod repetido en la lista: a\.mod/);
 });
 
-test('confianza baja: no se mueve, conserva su lugar y se informa la sección sugerida', () => {
-  const r = ordenar([m('Econ.mod', '10', 0), m('Dudoso.mod', null, 1, { seccionSugerida: '1' }), m('UI.mod', '1', 2)]);
-  assert.deepEqual(r.orden, ['UI.mod', 'Econ.mod', 'Dudoso.mod']);
-  assert.equal(r.detalle[2].seccionSugerida, '1');
-  assert.match(r.detalle[2].motivos.join(' '), /se sugiere la sección 1, pero no se mueve hasta que la confirmes/);
+test('confianza baja sin padre: se queda en su posición absoluta y los demás se ordenan alrededor', () => {
+  const r = ordenar([
+    m('Econ.mod', '10', 0), m('Dudoso.mod', null, 1, { seccionSugerida: '1' }), m('Armas.mod', '7', 2), m('UI.mod', '1', 3),
+  ]);
+  assert.deepEqual(r.orden, ['UI.mod', 'Dudoso.mod', 'Armas.mod', 'Econ.mod']);
+  const d = r.detalle[1];
+  assert.deepEqual([d.seccionSugerida, d.fijoEnPosicion, d.antes, d.posicion], ['1', 2, 2, 2]);
+  assert.equal(d.motivos[0], "confianza baja: se queda en su posición 2 (sugerida 1; confírmala para moverla)");
+  assert.deepEqual(r.avisos, []);
+  // two of them, at the start and at the end
+  assert.deepEqual(
+    orden([m('D1.mod', null, 0, { seccionSugerida: '5' }), m('B.mod', '7', 1), m('A.mod', '1', 2), m('D2.mod', null, 3, { seccionSugerida: '2' })]),
+    ['D1.mod', 'A.mod', 'B.mod', 'D2.mod'],
+  );
+});
+
+test('confianza baja con padre (requisito u objetos editados): sigue a su padre', () => {
+  let r = ordenar([m('Hijo.mod', null, 0, { seccionSugerida: '1', duenosEditados: { 'Padre.mod': 3 } }), m('Otro.mod', '1', 1), m('Padre.mod', '7', 2)]);
+  assert.deepEqual(r.orden, ['Otro.mod', 'Padre.mod', 'Hijo.mod']);
+  assert.match(r.detalle[2].motivos[0], /confianza baja: sigue a Padre.mod, cuyos objetos edita/);
+  r = ordenar([m('Hijo.mod', null, 0, { seccionSugerida: '1', dependencias: ['Padre.mod'] }), m('Otro.mod', '1', 1), m('Padre.mod', '7', 2)]);
+  assert.deepEqual(r.orden, ['Otro.mod', 'Padre.mod', 'Hijo.mod']);
+  assert.equal(r.detalle[2].padre, 'Padre.mod');
+});
+
+test('confianza baja fijo cuya posición impide un override: queda después, con aviso', () => {
+  const r = ordenar([m('Dudoso.mod', null, 0, { seccionSugerida: '1', override: { despuesDe: ['A.mod'] } }), m('B.mod', '1', 1), m('A.mod', '7', 2)]);
+  assert.deepEqual(r.orden, ['B.mod', 'A.mod', 'Dudoso.mod']);
+  assert.deepEqual(r.avisos.map((a) => a.tipo), ['fijo-desplazado']);
 });
 
 test('parche sin padre instalado: alerta crítica; con padre por requisito u objetos editados, no', () => {

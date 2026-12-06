@@ -325,13 +325,20 @@ export function ordenar(mods, opciones = {}) {
   const padreDe = mods.map(() => null);
   const nivel = new Int32Array(n);
 
+  // Low confidence (section only suggested): the mod follows its parent if it has one (hard
+  // requirement or owner of objects it edits); otherwise it stays at its absolute position and the
+  // others are sorted around it. New mods (no current position) go to the end instead.
+  const padresBlandos = mods.map((m, i) => [...Array(n).keys()].filter((j) => salientes[j].has(i) && tipoArista.get(`${j}>${i}`) === 'blanda'));
+  const quieto = (i) => !!mods[i].seccionSugerida && !mods[i].fijo && pegadoA[i] == null;
+  const fijoAbs = mods.map((m, i) => (quieto(i) && m.posActual != null && !padresDuros[i].length && !padresBlandos[i].length ? m.posActual : null));
+
   const clave = (i) => {
     const m = mods[i];
     const nombre = k(m.archivo);
     const actual = m.posActual ?? Number.MAX_SAFE_INTEGER;
     if (m.fijo === 'primero') return [0, actual, nombre];
     if (m.fijo === 'ultimo') return [4, actual, nombre];
-    const padres = pegadoA[i] === -1 ? [] : [...padresDuros[i], ...(pegadoA[i] != null ? [pegadoA[i]] : [])];
+    const padres = pegadoA[i] === -1 ? [] : [...padresDuros[i], ...(quieto(i) ? padresBlandos[i] : []), ...(pegadoA[i] != null ? [pegadoA[i]] : [])];
     if (padres.length || pegadoA[i] === -1) {
       const ultimo = padres.reduce((a, p) => (colocadoEn[p] > colocadoEn[a] ? p : a), padres[0] ?? -1);
       padreDe[i] = ultimo >= 0 ? ultimo : null;
@@ -345,20 +352,30 @@ export function ordenar(mods, opciones = {}) {
   };
 
   const cola = new Monticulo((a, b) => compararClaves(a.clave, b.clave));
-  for (let i = 0; i < n; i++) if (entrantes[i] === 0) cola.push({ i, clave: clave(i) });
+  // Mods fixed at an absolute position wait in their own list and take their slot when it comes
+  // (or as soon as their requirements allow, if later).
+  const listosFijos = [];
+  const liberar = (i) => (fijoAbs[i] != null ? listosFijos.push(i) : cola.push({ i, clave: clave(i) }));
+  for (let i = 0; i < n; i++) if (entrantes[i] === 0) liberar(i);
   const orden = [];
-  while (cola.size) {
-    const { i } = cola.pop();
+  while (orden.length < n) {
+    listosFijos.sort((a, b) => fijoAbs[a] - fijoAbs[b]);
+    let i;
+    if (listosFijos.length && (fijoAbs[listosFijos[0]] <= orden.length || !cola.size)) i = listosFijos.shift();
+    else if (cola.size) i = cola.pop().i;
+    else throw new Error('el grafo aceptado tiene un ciclo (no debería ocurrir)');
     colocadoEn[i] = orden.length;
     orden.push(i);
     for (const x of [...salientes[i]].sort((a, b) => a - b)) {
-      if (--entrantes[x] === 0) cola.push({ i: x, clave: clave(x) });
+      if (--entrantes[x] === 0) liberar(x);
     }
   }
-  if (orden.length !== n) throw new Error('el grafo aceptado tiene un ciclo (no debería ocurrir)');
 
   // --- Report ------------------------------------------------------------------------------------
   for (let i = 0; i < n; i++) {
+    if (fijoAbs[i] != null && colocadoEn[i] !== fijoAbs[i]) {
+      aviso('aviso', 'fijo-desplazado', [mods[i].archivo], `${mods[i].archivo} (confianza baja) no pudo quedarse en la posición ${fijoAbs[i] + 1}: lo impiden sus requisitos, overrides u otro mod fijo; queda en la ${colocadoEn[i] + 1}.`);
+    }
     if (mods[i].posActual == null && mods[i].seccion == null && padreDe[i] === null && !mods[i].fijo) {
       aviso('aviso', 'nuevo-sin-clasificar', [mods[i].archivo], mods[i].seccionSugerida
         ? `${mods[i].archivo} es nuevo y su sección (${mods[i].seccionSugerida}) tiene confianza baja: va al final hasta que la confirmes.`
@@ -378,11 +395,13 @@ export function ordenar(mods, opciones = {}) {
     const motivos = [];
     if (m.fijo) motivos.push(m.fijo === 'primero' ? 'fijo al principio' : 'fijo al final');
     else if (pegadoA[i] != null) motivos.push(pegadoA[i] === -1 ? 'fijado por ti (primero de la lista)' : `fijado por ti bajo ${mods[pegadoA[i]].archivo}`);
+    else if (padreDe[i] !== null && !padresDuros[i].includes(padreDe[i])) motivos.push(`confianza baja: sigue a ${mods[padreDe[i]].archivo}, cuyos objetos edita`);
     else if (padreDe[i] !== null) motivos.push(`requisito: pegado bajo ${mods[padreDe[i]].archivo} (${hermano[i].tipo}: ${hermano[i].motivo})`);
     else if (m.posActual == null && m.seccion == null) motivos.push('nuevo sin clasificar: al final, para revisar');
+    else if (fijoAbs[i] != null) motivos.push(`confianza baja: se queda en su posición ${fijoAbs[i] + 1} (sugerida ${m.seccionSugerida}; confírmala para moverla)`);
     else if (m.seccion == null) motivos.push(efectiva[i].heredadaDe ? `sin clasificar: conserva su lugar junto a ${efectiva[i].heredadaDe}` : 'sin clasificar: conserva su lugar');
     else motivos.push(`sección ${m.seccion}`);
-    if (m.seccionSugerida && padreDe[i] === null && !m.fijo) motivos.push(`confianza baja: se sugiere la sección ${m.seccionSugerida}, pero no se mueve hasta que la confirmes`);
+    if (m.seccionSugerida && padreDe[i] === null && !m.fijo && fijoAbs[i] == null) motivos.push(`confianza baja: se sugiere la sección ${m.seccionSugerida}, pero no se mueve hasta que la confirmes`);
     if (m.esSeparador) motivos.push('separador: al principio de su sección');
     else if (m.anclaje) motivos.push('mega-mod anclado');
     else if (m.posGuia != null) motivos.push('posición según guías');
@@ -398,6 +417,7 @@ export function ordenar(mods, opciones = {}) {
       seccion: efectiva[i].seccion,
       seccionHeredada: m.seccion == null && efectiva[i].heredadaDe ? efectiva[i].heredadaDe : null,
       seccionSugerida: m.seccionSugerida ?? null,
+      fijoEnPosicion: fijoAbs[i] == null ? null : fijoAbs[i] + 1,
       padre: padreDe[i] === null ? null : mods[padreDe[i]].archivo,
       nivel: nivel[i],
       tipoHermano: padreDe[i] === null ? null : hermano[i].tipo,
