@@ -87,6 +87,9 @@ class Monticulo {
   get size() {
     return this.a.length;
   }
+  peek() {
+    return this.a[0];
+  }
   push(v) {
     const a = this.a;
     a.push(v);
@@ -353,15 +356,22 @@ export function ordenar(mods, opciones = {}) {
 
   const cola = new Monticulo((a, b) => compararClaves(a.clave, b.clave));
   // Mods fixed at an absolute position wait in their own list and take their slot when it comes
-  // (or as soon as their requirements allow, if later).
+  // (or as soon as their requirements allow, if later). They never split a parent from its glued
+  // children: while a child chain (group 0/1 key) is pending, the fixed mod waits one more slot.
   const listosFijos = [];
-  const liberar = (i) => (fijoAbs[i] != null ? listosFijos.push(i) : cola.push({ i, clave: clave(i) }));
-  for (let i = 0; i < n; i++) if (entrantes[i] === 0) liberar(i);
+  const listoDesde = new Int32Array(n).fill(-1);
+  const liberar = (i) => {
+    if (fijoAbs[i] == null) return cola.push({ i, clave: clave(i) });
+    listoDesde[i] = orden.length;
+    listosFijos.push(i);
+  };
   const orden = [];
+  for (let i = 0; i < n; i++) if (entrantes[i] === 0) liberar(i);
   while (orden.length < n) {
     listosFijos.sort((a, b) => fijoAbs[a] - fijoAbs[b]);
     let i;
-    if (listosFijos.length && (fijoAbs[listosFijos[0]] <= orden.length || !cola.size)) i = listosFijos.shift();
+    const cadena = cola.size && cola.peek().clave[0] <= 1;
+    if (listosFijos.length && ((fijoAbs[listosFijos[0]] <= orden.length && !cadena) || !cola.size)) i = listosFijos.shift();
     else if (cola.size) i = cola.pop().i;
     else throw new Error('el grafo aceptado tiene un ciclo (no debería ocurrir)');
     colocadoEn[i] = orden.length;
@@ -373,7 +383,7 @@ export function ordenar(mods, opciones = {}) {
 
   // --- Report ------------------------------------------------------------------------------------
   for (let i = 0; i < n; i++) {
-    if (fijoAbs[i] != null && colocadoEn[i] !== fijoAbs[i]) {
+    if (fijoAbs[i] != null && listoDesde[i] > fijoAbs[i]) {
       aviso('aviso', 'fijo-desplazado', [mods[i].archivo], `${mods[i].archivo} (confianza baja) no pudo quedarse en la posición ${fijoAbs[i] + 1}: lo impiden sus requisitos, overrides u otro mod fijo; queda en la ${colocadoEn[i] + 1}.`);
     }
     if (mods[i].posActual == null && mods[i].seccion == null && padreDe[i] === null && !mods[i].fijo) {
@@ -398,7 +408,10 @@ export function ordenar(mods, opciones = {}) {
     else if (padreDe[i] !== null && !padresDuros[i].includes(padreDe[i])) motivos.push(`confianza baja: sigue a ${mods[padreDe[i]].archivo}, cuyos objetos edita`);
     else if (padreDe[i] !== null) motivos.push(`requisito: pegado bajo ${mods[padreDe[i]].archivo} (${hermano[i].tipo}: ${hermano[i].motivo})`);
     else if (m.posActual == null && m.seccion == null) motivos.push('nuevo sin clasificar: al final, para revisar');
-    else if (fijoAbs[i] != null) motivos.push(`confianza baja: se queda en su posición ${fijoAbs[i] + 1} (sugerida ${m.seccionSugerida}; confírmala para moverla)`);
+    else if (fijoAbs[i] != null) {
+      motivos.push(`confianza baja: se queda en su posición ${fijoAbs[i] + 1} (sugerida ${m.seccionSugerida}; confírmala para moverla)`);
+      if (colocadoEn[i] > fijoAbs[i] && listoDesde[i] <= fijoAbs[i]) motivos.push('cede su puesto para no separar a un mod de sus parches pegados');
+    }
     else if (m.seccion == null) motivos.push(efectiva[i].heredadaDe ? `sin clasificar: conserva su lugar junto a ${efectiva[i].heredadaDe}` : 'sin clasificar: conserva su lugar');
     else motivos.push(`sección ${m.seccion}`);
     if (m.seccionSugerida && padreDe[i] === null && !m.fijo && fijoAbs[i] == null) motivos.push(`confianza baja: se sugiere la sección ${m.seccionSugerida}, pero no se mueve hasta que la confirmes`);
@@ -414,7 +427,7 @@ export function ordenar(mods, opciones = {}) {
       posicion: pos + 1,
       archivo: m.archivo,
       antes: m.posActual == null ? null : m.posActual + 1,
-      seccion: efectiva[i].seccion,
+      seccion: quieto(i) ? null : efectiva[i].seccion,
       seccionHeredada: m.seccion == null && efectiva[i].heredadaDe ? efectiva[i].heredadaDe : null,
       seccionSugerida: m.seccionSugerida ?? null,
       fijoEnPosicion: fijoAbs[i] == null ? null : fijoAbs[i] + 1,

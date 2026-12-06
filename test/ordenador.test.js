@@ -248,3 +248,14 @@ test('separador KLOO: al principio de su sección, con su motivo', () => {
   assert.deepEqual(r.orden, ['[7] ---- organizer.mod', 'Armas.mod']);
   assert.match(r.detalle[0].motivos.join(' '), /separador: al principio de su sección/);
 });
+
+test('un mod fijo de confianza baja no separa a un padre de su parche pegado: cede un puesto, sin aviso', () => {
+  const r = ordenar([
+    m('Padre.mod', '5', 0), m('Dudoso.mod', null, 1, { seccionSugerida: '10' }), m('Traduccion.mod', '7', 2, { dependencias: ['Padre.mod'] }), m('Otro.mod', '8', 3),
+  ]);
+  assert.deepEqual(r.orden, ['Padre.mod', 'Traduccion.mod', 'Dudoso.mod', 'Otro.mod']);
+  assert.deepEqual(r.avisos, []);
+  const d = r.detalle.find((x) => x.archivo === 'Dudoso.mod');
+  assert.equal(d.seccion, null, 'sin sección heredada en el informe');
+  assert.match(d.motivos.join(' '), /cede su puesto para no separar a un mod de sus parches pegados/);
+});
