@@ -16,6 +16,7 @@ Node.js ≥ 20, ES Modules, sin dependencias.
 | `src/lectura.js` | Lectura en lote: un archivo dañado queda "ilegible" con aviso y el resto sigue. Codificación UTF-8 con respaldo Windows-1252 por archivo. |
 | `src/ordenador.js` | Un solo Kahn con cola de prioridad: requisitos duros > overrides > aristas blandas; parches pegados al padre (addon antes que fix); ciclos rotos de forma determinista. |
 | `src/entradas.js` | Lee `mods.cfg` y convierte los mods leídos en la entrada del ordenador. |
+| `src/overrides.js` | `overrides.json` del usuario; "fijar" guarda el vecino de arriba en el momento de fijar. |
 | `src/cli.js` | Línea de comandos (solo lectura). |
 
 ## Comandos

@@ -283,8 +283,19 @@ export function ordenar(mods, opciones = {}) {
     for (const nombre of o.antesDe || []) {
       if (idx.has(k(nombre))) intentar(i, idx.get(k(nombre)), 'usuario', `Override: ${mods[i].archivo} antes de ${nombre}`);
     }
-    if (o.fijar && mods[i].posActual != null) {
-      const arriba = porActual.filter((x) => mods[x].posActual < mods[i].posActual).pop();
+    if (o.fijar) {
+      // The neighbour saved when the mod was pinned ("fijadoBajo"; null = it was first). If that
+      // mod is gone, or nothing was saved, fall back to the mod above it in the current order.
+      let arriba;
+      if ('fijadoBajo' in o && (o.fijadoBajo === null || idx.has(k(o.fijadoBajo)))) {
+        arriba = o.fijadoBajo === null ? undefined : idx.get(k(o.fijadoBajo));
+      } else {
+        if ('fijadoBajo' in o) {
+          aviso('aviso', 'fijado-vecino-ausente', [mods[i].archivo], `${mods[i].archivo} estaba fijado bajo ${o.fijadoBajo}, que ya no está instalado: se usa su posición actual.`);
+        }
+        if (mods[i].posActual == null) continue;
+        arriba = porActual.filter((x) => mods[x].posActual < mods[i].posActual).pop();
+      }
       if (arriba === undefined) pegadoA[i] = -1; // first of the list: stays first
       else if (intentar(arriba, i, 'usuario', `Override: fijar ${mods[i].archivo} bajo ${mods[arriba].archivo}`)) pegadoA[i] = arriba;
     }
@@ -295,7 +306,8 @@ export function ordenar(mods, opciones = {}) {
       const kd = k(dueno);
       if (base.has(kd) || kd === k(mods[i].archivo)) continue;
       if (!idx.has(kd)) {
-        aviso('aviso', 'dueno-no-instalado', [mods[i].archivo], `${mods[i].archivo} trae editados ${cuantos} objetos de ${dueno}, que no está instalado.`);
+        // The objects travel inside the mod itself: order only matters when the owner is installed.
+        aviso('info', 'dueno-no-instalado', [mods[i].archivo], `${mods[i].archivo} trae editados ${cuantos} objetos de ${dueno}, que no está instalado (vienen dentro del propio mod).`);
         continue;
       }
       intentar(idx.get(kd), i, 'blanda', `${mods[i].archivo} después de ${dueno} (trae ${cuantos} objetos suyos editados)`);

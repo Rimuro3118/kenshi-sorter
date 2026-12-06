@@ -104,7 +104,22 @@ test('override despuesDe / antesDe se respeta; contra un requisito duro se desca
   assert.deepEqual(tipos(r), ['override-descartado']);
 });
 
-test('fijar: queda pegado bajo su vecino actual de arriba', () => {
+test('fijar con vecino guardado: se pega bajo él aunque el orden actual haya cambiado', () => {
+  // Pinned under "Econ.mod" back then; today mods.cfg has UI.mod above it.
+  const r = ordenar([m('UI.mod', '1', 0), m('Fijo.mod', '1', 1, { override: { fijar: true, fijadoBajo: 'Econ.mod' } }), m('Econ.mod', '10', 2)]);
+  assert.deepEqual(r.orden, ['UI.mod', 'Econ.mod', 'Fijo.mod']);
+  assert.deepEqual(r.avisos, []);
+  // saved as first of the list
+  assert.deepEqual(orden([m('UI.mod', '1', 0), m('Fijo.mod', '10', 1, { override: { fijar: true, fijadoBajo: null } })]), ['Fijo.mod', 'UI.mod']);
+});
+
+test('fijar con vecino que ya no está instalado: aviso y se usa la posición actual', () => {
+  const r = ordenar([m('Econ.mod', '10', 0), m('Fijo.mod', '1', 1, { override: { fijar: true, fijadoBajo: 'Borrado.mod' } }), m('UI.mod', '1', 2)]);
+  assert.deepEqual(r.orden, ['UI.mod', 'Econ.mod', 'Fijo.mod']);
+  assert.deepEqual(r.avisos.map((a) => [a.tipo, a.nivel]), [['fijado-vecino-ausente', 'aviso']]);
+});
+
+test('fijar sin vecino guardado (formato antiguo): queda pegado bajo su vecino actual de arriba', () => {
   const r = ordenar([m('Econ.mod', '10', 0), m('Fijo.mod', '1', 1, { override: { fijar: true } }), m('UI.mod', '1', 2)]);
   assert.deepEqual(r.orden, ['UI.mod', 'Econ.mod', 'Fijo.mod']);
   assert.match(r.detalle[2].motivos[0], /fijado por ti bajo Econ\.mod/);
@@ -122,7 +137,7 @@ test('arista blanda (objetos ajenos editados): se respeta, se descarta si choca,
   assert.deepEqual(tipos(r), ['arista-blanda-descartada']);
   // owner not installed: warning only; base owners (Ark Haircuts) are ignored silently
   r = ordenar([m('Editor.mod', '1', 0, { duenosEditados: { 'aes - alpha.mod': 15, 'ark haircuts.mod': 3 } })], { base: new Set(['ark haircuts.mod']) });
-  assert.deepEqual(r.avisos.map((a) => [a.tipo, a.nivel]), [['dueno-no-instalado', 'aviso']]);
+  assert.deepEqual(r.avisos.map((a) => [a.tipo, a.nivel]), [['dueno-no-instalado', 'info']], 'los objetos vienen dentro del propio mod');
 });
 
 test('sin clasificar: hereda la sección del clasificado de arriba y conserva su lugar', () => {
