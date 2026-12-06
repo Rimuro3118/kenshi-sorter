@@ -13,9 +13,12 @@ export {
   leerFlags,
   leerDatosReferencia,
   decodificarTexto,
+  CODIFICACIONES,
+  TextoNoUtf8,
 } from './parser.js';
 export { sha256, huellaArchivo, compararHuellas } from './huella.js';
 export { CacheMods, dirCachePorDefecto } from './cache.js';
 export { obtenerBase, conjuntoBase, listarArchivosBase, BASE_MINIMA, FORMATO_BASE } from './base.js';
 export { ordenarClaves, aJsonEstable, escribirJsonAtomico, leerJson } from './json.js';
 export { rutasPorDefecto, listarMods } from './rutas.js';
+export { leerMods } from './lectura.js';

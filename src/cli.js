@@ -16,6 +16,7 @@ import { CacheMods, dirCachePorDefecto } from './cache.js';
 import { obtenerBase, conjuntoBase } from './base.js';
 import { clasificarOrigenes } from './parser.js';
 import { escribirJsonAtomico } from './json.js';
+import { leerMods } from './lectura.js';
 
 const args = process.argv.slice(2);
 const comando = args[0];
@@ -44,25 +45,25 @@ function cmdBase() {
 }
 
 function cmdLeer() {
+  const t0 = performance.now();
   const { rutas, dirCache, cache, base } = preparar();
+  const msBase = Math.round(performance.now() - t0);
   const setBase = conjuntoBase(base);
   const objetivos = sueltos.length
     ? sueltos.map((r) => ({ archivo: path.basename(r), ruta: r, origen: 'argumento', workshopId: null }))
     : listarMods(rutas);
 
-  const mods = objetivos.map((m) => {
-    const r = cache.leer(m.ruta);
-    if (!r.ok) return { archivo: m.archivo, ruta: m.ruta, error: r.error, huella: r.huella || null };
-    const d = r.datos;
-    const quitarBase = (lista) => lista.filter((x) => !setBase.has(x.toLowerCase()));
+  const lectura = leerMods(objetivos, { cache });
+  const quitarBase = (lista) => lista.filter((x) => !setBase.has(x.toLowerCase()));
+  const mods = lectura.mods.map((m) => {
+    const comun = { archivo: m.archivo, ruta: m.ruta, origen: m.origen, workshopId: m.workshopId, estado: m.estado, huella: m.huella };
+    if (m.estado !== 'ok') return { ...comun, error: m.error };
+    const d = m.datos;
     return {
-      archivo: m.archivo,
-      ruta: m.ruta,
-      origen: m.origen,
-      workshopId: m.workshopId,
-      huella: r.huella,
-      desdeCache: r.desdeCache,
+      ...comun,
+      desdeCache: m.desdeCache,
       version: d.version,
+      codificacion: d.codificacion,
       cabecera: {
         versionMod: d.cabecera.versionMod,
         autor: d.cabecera.autor,
@@ -76,17 +77,18 @@ function cmdLeer() {
       bytesSobrantes: d.bytesSobrantes,
     };
   });
-  cache.guardar();
 
   const salida = opcion('--salida') || path.join(dirCache, '..', 'informe-lectura.json');
-  escribirJsonAtomico(salida, { base: { origenes: base.origenes.length, archivos: base.archivos.length }, mods });
-  const errores = mods.filter((m) => m.error);
+  escribirJsonAtomico(salida, { base: { origenes: base.origenes.length, archivos: base.archivos.length }, mods, avisos: lectura.avisos });
   console.log(JSON.stringify({
     salida,
     mods: mods.length,
-    errores: errores.map((m) => m.error),
+    leidosCompletos: mods.filter((m) => m.estado === 'ok' && m.bytesSobrantes === 0).length,
+    ilegibles: mods.filter((m) => m.estado === 'ilegible').map((m) => m.error),
     conBytesSobrantes: mods.filter((m) => m.bytesSobrantes).map((m) => m.archivo),
+    windows1252: mods.filter((m) => m.codificacion === 'windows-1252').map((m) => m.archivo),
     desdeCache: mods.filter((m) => m.desdeCache).length,
+    ms: { base: msBase, mods: lectura.ms },
     base: { origenes: base.origenes.length, regenerado: base.regenerado },
   }));
 }

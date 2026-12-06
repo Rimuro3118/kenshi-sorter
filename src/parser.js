@@ -23,7 +23,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 /** Bump when the output shape changes: invalidates every cache entry. */
-export const FORMATO_PARSER = 1;
+export const FORMATO_PARSER = 2;
 
 /** Long strings are stored as a fingerprint: equal text => equal fingerprint, so conflicts still compare. */
 export const MAX_TEXTO = 512;
@@ -95,11 +95,34 @@ export function leerDatosReferencia(a, b, c) {
 }
 
 /**
- * NO CONFIRMADO: text encoding. Assumed UTF-8 (all checked names and descriptions decode cleanly,
- * but no file with non-ASCII text in a known encoding has been compared).
+ * NO CONFIRMADO: text encoding. The FCS is assumed to write UTF-8, but older tools may have written
+ * Windows-1252 (accents of translations: "ñ", "é" as single bytes). Strategy, per FILE:
+ *   1. decode every string as strict UTF-8;
+ *   2. if any string is not valid UTF-8, re-read the whole file as Windows-1252 and say so
+ *      (`codificacion: 'windows-1252'`). Pure-ASCII strings are identical in both encodings.
  */
-export function decodificarTexto(buffer, inicio, fin) {
-  return buffer.toString('utf8', inicio, fin);
+const UTF8_ESTRICTO = new TextDecoder('utf-8', { fatal: true });
+const WINDOWS_1252 = new TextDecoder('windows-1252');
+export const CODIFICACIONES = ['utf-8', 'windows-1252'];
+
+export class TextoNoUtf8 extends Error {}
+
+export function decodificarTexto(buffer, inicio, fin, codificacion = 'utf-8') {
+  let ascii = true;
+  for (let i = inicio; i < fin; i++) {
+    if (buffer[i] >= 0x80) {
+      ascii = false;
+      break;
+    }
+  }
+  if (ascii) return buffer.toString('latin1', inicio, fin);
+  const trozo = buffer.subarray(inicio, fin);
+  if (codificacion === 'windows-1252') return WINDOWS_1252.decode(trozo);
+  try {
+    return UTF8_ESTRICTO.decode(trozo);
+  } catch {
+    throw new TextoNoUtf8(`texto no UTF-8 en el byte ${inicio}`);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -123,13 +146,24 @@ function huellaTexto(s) {
 }
 
 /**
- * Parses a .mod / .base buffer.
+ * Parses a .mod / .base buffer. Text is read as UTF-8; if the file has any string that is not valid
+ * UTF-8, the whole file is read again as Windows-1252 (see decodificarTexto).
  * @param {Buffer} buffer
  * @param {{ campos?: boolean }} [opciones] campos:false skips storing properties (faster, for base files)
- * @returns {{ formato:number, version:number, cabecera:object, ultimoId:number, registros:object[], bytesSobrantes:number }}
+ * @returns {{ formato:number, version:number, codificacion:'utf-8'|'windows-1252', cabecera:object,
+ *             ultimoId:number, registros:object[], bytesSobrantes:number }}
  * @throws {ErrorFormato} when the data does not follow the format
  */
 export function leerModBuffer(buffer, opciones = {}) {
+  try {
+    return leerConCodificacion(buffer, opciones, 'utf-8');
+  } catch (err) {
+    if (!(err instanceof TextoNoUtf8)) throw err;
+    return leerConCodificacion(buffer, opciones, 'windows-1252');
+  }
+}
+
+function leerConCodificacion(buffer, opciones, codificacion) {
   const guardarCampos = opciones.campos !== false;
   let o = 0;
   const necesita = (n) => {
@@ -147,7 +181,7 @@ export function leerModBuffer(buffer, opciones = {}) {
     const n = i32();
     if (n <= 0) return '';
     necesita(n);
-    const s = decodificarTexto(buffer, o, o + n);
+    const s = decodificarTexto(buffer, o, o + n, codificacion);
     o += n;
     return s;
   };
@@ -235,7 +269,7 @@ export function leerModBuffer(buffer, opciones = {}) {
     });
   }
 
-  return { formato: FORMATO_PARSER, version, cabecera, ultimoId, registros, bytesSobrantes: buffer.length - o };
+  return { formato: FORMATO_PARSER, version, codificacion, cabecera, ultimoId, registros, bytesSobrantes: buffer.length - o };
 }
 
 /** I/O wrapper. Returns { ok:true, datos } or { ok:false, error } — never throws for a bad file. */
