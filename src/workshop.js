@@ -1,54 +1,64 @@
 /**
- * Workshop details (title, description, tags) with an on-disk cache. Ported from BEEP's
- * tools/sorter/steam-cache.js. Offline is normal: a failed request returns what the cache has and
- * is retried next time; nothing else in the analysis depends on it.
+ * Workshop details (title, description, tags, Required items) with an on-disk cache. Only the
+ * public Steam Web API is used (never the HTML pages), politely:
+ *   - batches of 100 ids per request, at least 2 s between requests;
+ *   - on HTTP 429 or a "too many requests" answer: wait 30 s, 1 min, 2 min and retry (3 tries),
+ *     then stop, report `limitado` and do not call Steam again for 30 min;
+ *   - a mod in the cache is not asked again for a week unless `forzar`.
+ * Offline is normal: the cache is returned and nothing else in the analysis depends on it.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { leerJson, escribirJsonAtomico } from './json.js';
 
 /** Workshop cache next to the parse cache (shared by the CLI and BEEP). */
 export const rutaCacheWorkshop = (dirCache) => path.join(dirCache, '..', 'workshop.json');
 
-const URL_STEAM = 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/';
-const URL_PAGINA = 'https://steamcommunity.com/sharedfiles/filedetails/?id=';
+const API = 'https://api.steampowered.com/ISteamRemoteStorage';
+export const SEMANA_MS = 7 * 24 * 3600 * 1000;
+const ESPERAS_LIMITE = [30_000, 60_000, 120_000];
+const PAUSA_TRAS_LIMITE_MS = 30 * 60 * 1000;
+const RE_LIMITE = /too many requests|demasiadas solicitudes/i;
 
-/** One batch (<= 100 ids). Returns {} on any network or format error. */
-async function pedirLote(ids, fetchFn, timeoutMs) {
-  const cuerpo = new URLSearchParams({ itemcount: String(ids.length) });
-  ids.forEach((id, i) => cuerpo.append(`publishedfileids[${i}]`, id));
-  try {
-    const r = await fetchFn(URL_STEAM, { method: 'POST', body: cuerpo, signal: AbortSignal.timeout(timeoutMs) });
-    if (!r.ok) return {};
-    const json = await r.json();
-    const out = {};
-    for (const d of json?.response?.publishedfiledetails || []) {
-      if (d.result !== 1) continue;
-      out[String(d.publishedfileid)] = {
-        title: d.title || '', description: d.description || '', tags: (d.tags || []).map((t) => t.tag).filter(Boolean),
-        actualizado: d.time_updated ?? null,
-      };
+/** Steam is limiting us: the caller stops and tells the user. */
+export class LimiteSteam extends Error {}
+
+const dormirReal = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Time of the last request, shared by every call in this process (the 2 s gap holds across analyses). */
+const RITMO = { ultimo: 0 };
+
+/**
+ * One API call with the politeness rules. Returns `response` or null (network/format error).
+ * Throws LimiteSteam after the retries. `ritmo` keeps the time of the last request across calls.
+ */
+export async function pedirSteam(metodo, campos, { fetch: fetchFn, dormir = dormirReal, pausaMs = 2000, esperas = ESPERAS_LIMITE, timeoutMs = 8000, ritmo = RITMO, ahora = Date.now } = {}) {
+  for (let intento = 0; ; intento++) {
+    const falta = ritmo.ultimo + pausaMs - ahora();
+    if (ritmo.ultimo && falta > 0) await dormir(falta);
+    ritmo.ultimo = ahora();
+    let r;
+    let texto = '';
+    try {
+      r = await fetchFn(`${API}/${metodo}/v1/`, { method: 'POST', body: new URLSearchParams(campos), signal: AbortSignal.timeout(timeoutMs) });
+      texto = await r.text();
+    } catch {
+      return null; // offline or timeout: not a limit, the cache is enough
     }
-    return out;
-  } catch {
-    return {};
+    if (r.status === 429 || RE_LIMITE.test(texto)) {
+      if (intento >= esperas.length) throw new LimiteSteam(`Steam limitó las peticiones (${metodo})`);
+      await dormir(esperas[intento]);
+      continue;
+    }
+    if (!r.ok) return null;
+    try {
+      return JSON.parse(texto).response ?? null;
+    } catch {
+      return null;
+    }
   }
 }
 
-const desescapar = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-
-/**
- * "Required items" of a Workshop page (pure). The Steam API does not give them, so the page HTML is
- * read like the kenshi-modlist-architect skill does. [] when the page has none.
- */
-export function requeridosDesdeHtml(html) {
-  const texto = String(html || '');
-  let p = texto.indexOf('id="RequiredItems"');
-  if (p < 0) p = texto.indexOf('requiredItemsContainer');
-  if (p < 0) return [];
-  const bloque = texto.slice(p, p + 8000);
-  return [...bloque.matchAll(/filedetails\/\?id=(\d+)"[^>]*>\s*<div class="requiredItem">\s*([\s\S]*?)\s*<\/div>/g)]
-    .map((m) => ({ id: m[1], titulo: desescapar(m[2]).trim() }));
-}
+const lotes = (ids, n = 100) => Array.from({ length: Math.ceil(ids.length / n) }, (_, i) => ids.slice(i * n, i * n + n));
 
 /** The description asks to import the save (or start a new game) for the mod to work. */
 const RE_IMPORTAR = /\b(requires?|needs?(?: to)?|must|have to|should)\b[^.!\n]{0,40}\bimport|\bold saves?\b[^.!\n]{0,30}\bimport|\bimport (?:your|the|an? )?\s*(?:old )?save|\(mod requires import/i;
@@ -61,53 +71,76 @@ export const pideImportar = (descripcion) => String(descripcion || '').split(/[.
 
 /**
  * @param {string[]} ids  Workshop ids
- * @param {{ rutaCache:string, fetch?:typeof fetch, red?:boolean, timeoutMs?:number,
- *           requeridos?:boolean, pausaMs?:number }} op
+ * @param {{ rutaCache:string, fetch?:typeof fetch, red?:boolean, requeridos?:boolean, forzar?:boolean,
+ *           informe?:object, dormir?:Function, pausaMs?:number, esperas?:number[], timeoutMs?:number, ahora?:Function, ritmo?:object }} op
  *   red: false = never touch the network (cache only).
- *   requeridos: also read each page's "Required items" (once per mod version, at most maxPaginas pages
- *   per call; stops if Steam limits).
- * @returns {Promise<Record<string,{title,description,tags,actualizado?,requeridos?,noEncontrado?}>>}
+ *   requeridos: also read the Required items (GetCollectionDetails "children", same batches).
+ *   forzar: ask again even if the cache is less than a week old.
+ *   informe: filled with { pedidos, nuevos, limitado } for the caller to tell the user.
+ * @returns {Promise<Record<string,{title,description,tags,leido,requeridos?,noEncontrado?}>>}
  */
-export async function detallesWorkshop(ids, { rutaCache, fetch: fetchFn = globalThis.fetch, red = true, timeoutMs = 8000, requeridos = false, pausaMs = 400, maxPaginas = 60 }) {
+export async function detallesWorkshop(ids, { rutaCache, fetch: fetchFn = globalThis.fetch, red = true, requeridos = false, forzar = false, informe = {}, dormir, pausaMs, esperas, timeoutMs, ahora = Date.now, ritmo }) {
   const cache = leerJson(rutaCache, {}) || {};
+  Object.assign(informe, { pedidos: 0, nuevos: 0, limitado: false });
+  const meta = cache._meta || {};
+  if (!red || !fetchFn) return cache;
+  if (meta.limitadoHasta && ahora() < meta.limitadoHasta) {
+    informe.limitado = true; // still in the pause after a limit: do not ask
+    return cache;
+  }
+  const t = ahora();
+  // Entries saved before `leido` existed count from the cache file's date.
+  let fechaArchivo = 0;
+  try { fechaArchivo = fs.statSync(rutaCache).mtimeMs; } catch { /* no cache yet */ }
+  const vigente = (e) => e && t - (e.leido ?? fechaArchivo) < SEMANA_MS;
   const todos = [...new Set(ids.map(String))].filter((id) => /^\d+$/.test(id));
+  const faltanDetalles = todos.filter((id) => forzar || !vigente(cache[id]));
+  const op = { fetch: fetchFn, dormir, pausaMs, esperas, timeoutMs, ritmo, ahora };
+  const pedir = async (metodo, campos) => { informe.pedidos++; return pedirSteam(metodo, campos, op); };
+  const conIds = (lote, cuenta) => Object.fromEntries([[cuenta, String(lote.length)], ...lote.map((id, i) => [`publishedfileids[${i}]`, id])]);
+  const entrada = (d) => ({ title: d.title || '', description: d.description || '', tags: (d.tags || []).map((x) => x.tag).filter(Boolean), leido: t });
   let cambios = 0;
-  if (red && fetchFn) {
-    // Details of every id (one request per 100): a newer time_updated refreshes the entry.
-    for (let i = 0; i < todos.length; i += 100) {
-      const lote = todos.slice(i, i + 100);
-      const r = await pedirLote(lote, fetchFn, timeoutMs);
-      // An empty answer means a network error: keep the cache, the next run retries.
-      if (!Object.keys(r).length) break;
+  try {
+    for (const lote of lotes(faltanDetalles)) {
+      const r = await pedir('GetPublishedFileDetails', conIds(lote, 'itemcount'));
+      if (!r) break; // offline: keep the cache, retry next time
+      const det = new Map((r.publishedfiledetails || []).filter((d) => d.result === 1).map((d) => [String(d.publishedfileid), d]));
       for (const id of lote) {
-        const nuevo = r[id] || { title: '', description: '', tags: [], noEncontrado: true };
-        const viejo = cache[id];
-        // Same version as cached: keep it (and its Required items).
-        if (viejo && 'actualizado' in viejo === 'actualizado' in nuevo && viejo.actualizado === nuevo.actualizado) continue;
-        cache[id] = nuevo;
+        const d = det.get(id);
+        cache[id] = d ? entrada(d) : { title: '', description: '', tags: [], noEncontrado: true, leido: t };
+        informe.nuevos++;
         cambios++;
       }
     }
     if (requeridos) {
-      let paginas = 0;
-      for (const id of todos) {
-        if (paginas >= maxPaginas) break; // shortcut: a few pages per run, so a 700-mod list fills in over several analyses; move to a background job if that is too slow
-        const e = cache[id];
-        if (!e || e.noEncontrado || e.requeridos) continue;
-        try {
-          const r = await fetchFn(URL_PAGINA + id, { signal: AbortSignal.timeout(timeoutMs * 2) });
-          if (r.status === 429) break; // Steam limits: stop, the rest is read next time
-          if (!r.ok) continue;
-          paginas++;
-          e.requeridos = requeridosDesdeHtml(await r.text());
-          cambios++;
-        } catch {
-          break; // offline
-        }
-        if (pausaMs) await new Promise((ok) => setTimeout(ok, pausaMs));
+      const faltanHijos = todos.filter((id) => cache[id] && !cache[id].noEncontrado && !cache[id].requeridos);
+      for (const lote of lotes(faltanHijos)) {
+        const rc = await pedir('GetCollectionDetails', conIds(lote, 'collectioncount'));
+        if (!rc) break;
+        const hijos = new Map((rc.collectiondetails || []).map((x) => [String(x.publishedfileid), (x.children || []).map((h) => String(h.publishedfileid))]));
+        for (const id of lote) cache[id].requeridos = (hijos.get(id) || []).map((h) => ({ id: h }));
+        cambios++;
       }
+      // Titles of required items: from the cache or one more batched call (they are cached too).
+      const sinTitulo = [...new Set(todos.flatMap((id) => (cache[id]?.requeridos || []).map((x) => x.id)))].filter((h) => !cache[h]?.title && !cache[h]?.noEncontrado);
+      for (const lote of lotes(sinTitulo)) {
+        const r = await pedir('GetPublishedFileDetails', conIds(lote, 'itemcount'));
+        if (!r) break;
+        for (const d of r.publishedfiledetails || []) {
+          if (d.result !== 1) continue;
+          cache[String(d.publishedfileid)] = entrada(d);
+          cambios++;
+        }
+      }
+      for (const id of todos) for (const x of cache[id]?.requeridos || []) if (cache[x.id]?.title) x.titulo = cache[x.id].title;
     }
+  } catch (e) {
+    if (!(e instanceof LimiteSteam)) throw e;
+    informe.limitado = true;
+    cache._meta = { ...meta, limitadoHasta: ahora() + PAUSA_TRAS_LIMITE_MS };
+    cambios++;
   }
+  for (const id of todos) for (const x of cache[id]?.requeridos || []) x.titulo ||= cache[x.id]?.title || `Workshop ${x.id}`;
   if (cambios) escribirJsonAtomico(rutaCache, cache, { compacto: true });
   return cache;
 }

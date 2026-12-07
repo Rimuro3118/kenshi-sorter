@@ -25,42 +25,93 @@ test('construirConocimiento: votos por id y por archivo, posición media y colec
 });
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ks-ws-')), 'workshop.json');
-const respuesta = (detalles) => async () => ({ ok: true, json: async () => ({ response: { publishedfiledetails: detalles } }) });
+const DIA = 24 * 3600 * 1000;
 
-test('detallesWorkshop: guarda en caché y solo la reescribe si el mod se actualizó', async () => {
+/** Fake Steam API: records each call; `limitar` answers 429 that many times first. */
+function steamFalso({ detalles = {}, hijos = {}, limitar = 0, mensaje = false } = {}) {
+  const llamadas = [];
+  const fetch = async (url, { body }) => {
+    const metodo = /ISteamRemoteStorage\/(\w+)\//.exec(url)[1];
+    const ids = [...body.entries()].filter(([k]) => k.startsWith('publishedfileids')).map(([, v]) => v);
+    llamadas.push({ metodo, ids });
+    if (limitar > 0) {
+      limitar--;
+      return mensaje ? { status: 200, ok: true, text: async () => '<html>Has realizado demasiadas solicitudes recientemente</html>' } : { status: 429, ok: false, text: async () => '' };
+    }
+    const response = metodo === 'GetPublishedFileDetails'
+      ? { publishedfiledetails: ids.map((id) => (detalles[id] ? { publishedfileid: id, result: 1, ...detalles[id] } : { publishedfileid: id, result: 9 })) }
+      : { collectiondetails: ids.map((id) => ({ publishedfileid: id, result: 1, children: (hijos[id] || []).map((h) => ({ publishedfileid: h, filetype: 0 })) })) };
+    return { status: 200, ok: true, text: async () => JSON.stringify({ response }) };
+  };
+  return { fetch, llamadas };
+}
+// Only `dormir` goes into the options (an `esperas` key would replace the backoff list).
+const sinEspera = () => { const lista = []; return { lista, op: { dormir: async (ms) => { lista.push(ms); } } }; };
+
+test('detallesWorkshop: lotes de 100 por la API, 2 s entre peticiones y caché de una semana', async () => {
   const rutaCache = tmp();
-  let version = 100;
-  const f = async (...a) => respuesta([{ publishedfileid: '11', result: 1, title: 'T', description: 'D', tags: [{ tag: 'Armour' }], time_updated: version }, { publishedfileid: '12', result: 9 }])(...a);
-  const r = await detallesWorkshop(['11', '12'], { rutaCache, fetch: f });
-  assert.deepEqual(r['11'], { title: 'T', description: 'D', tags: ['Armour'], actualizado: 100 });
+  const ids = Array.from({ length: 150 }, (_, i) => String(1000 + i));
+  const s = steamFalso({ detalles: Object.fromEntries(ids.map((id) => [id, { title: `T${id}`, description: 'D', tags: [{ tag: 'Armour' }] }])) });
+  const z = sinEspera();
+  let reloj = 1_000_000;
+  const op = { rutaCache, fetch: s.fetch, dormir: async (ms) => { z.lista.push(ms); reloj += ms; }, ahora: () => reloj, ritmo: { ultimo: 0 } };
+  const r = await detallesWorkshop([...ids, '12'], op);
+  assert.deepEqual(s.llamadas.map((l) => l.ids.length), [100, 51], 'dos lotes');
+  assert.ok(s.llamadas.every((l) => l.metodo === 'GetPublishedFileDetails'));
+  assert.deepEqual(z.lista, [2000], 'pausa de 2 s antes de la segunda');
+  assert.deepEqual({ ...r['1000'], leido: 0 }, { title: 'T1000', description: 'D', tags: ['Armour'], leido: 0 });
   assert.equal(r['12'].noEncontrado, true);
-  const escrito = fs.statSync(rutaCache).mtimeMs;
-  fs.writeFileSync(rutaCache, JSON.stringify({ ...r, 11: { ...r['11'], requeridos: [] } }));
-  const igual = await detallesWorkshop(['11', '12'], { rutaCache, fetch: f });
-  assert.deepEqual(igual['11'].requeridos, [], 'misma versión: se conservan sus Required items');
-  version = 200;
-  const nuevo = await detallesWorkshop(['11'], { rutaCache, fetch: f });
-  assert.equal(nuevo['11'].actualizado, 200);
-  assert.equal(nuevo['11'].requeridos, undefined, 'versión nueva: se vuelven a leer');
-  assert.ok(escrito);
+  reloj += 6 * DIA;
+  await detallesWorkshop(ids, op);
+  assert.equal(s.llamadas.length, 2, 'en caché y con menos de una semana: no se pide');
+  await detallesWorkshop(['1000'], { ...op, forzar: true });
+  assert.equal(s.llamadas.length, 3, 'forzar: se pide');
+  reloj += 2 * DIA;
+  await detallesWorkshop(['1001'], op);
+  assert.deepEqual(s.llamadas.at(-1).ids, ['1001'], 'más de una semana: se vuelve a pedir');
 });
 
-test('detallesWorkshop: lee los Required items de la página, como mucho maxPaginas, y para si Steam limita', async () => {
+test('detallesWorkshop: Required items con GetCollectionDetails y sus títulos en lote, sin volver a pedir detalles', async () => {
   const rutaCache = tmp();
-  const pagina = '<div id="RequiredItems"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=2232408867" target="_blank"><div class="requiredItem">OuroTech Robots &amp; Co</div></a></div>';
-  const pedidas = [];
-  const f = async (url, o) => {
-    if (String(url).startsWith('https://api')) return respuesta(['1', '2', '3'].map((id) => ({ publishedfileid: id, result: 1, title: id, time_updated: 1 })))(url, o);
-    pedidas.push(url);
-    return url.endsWith('=3') ? { status: 429, ok: false } : { status: 200, ok: true, text: async () => (url.endsWith('=1') ? pagina : '<html></html>') };
-  };
-  const r = await detallesWorkshop(['1', '2', '3'], { rutaCache, fetch: f, requeridos: true, pausaMs: 0, maxPaginas: 1 });
-  assert.deepEqual(r['1'].requeridos, [{ id: '2232408867', titulo: 'OuroTech Robots & Co' }]);
-  assert.equal(r['2'].requeridos, undefined, 'maxPaginas: el resto en la próxima');
-  const r2 = await detallesWorkshop(['1', '2', '3'], { rutaCache, fetch: f, requeridos: true, pausaMs: 0 });
-  assert.deepEqual(r2['2'].requeridos, []);
-  assert.equal(r2['3'].requeridos, undefined, '429: no se guarda nada');
-  assert.equal(pedidas.filter((u) => u.endsWith('=1')).length, 1, 'cada página una vez por versión');
+  fs.writeFileSync(rutaCache, JSON.stringify({ 1: { title: 'Ouro', description: '', tags: [], leido: Date.now() } }));
+  const s = steamFalso({ detalles: { 1: { title: 'Ouro' }, 9: { title: 'OuroTech Robots' } }, hijos: { 1: ['9'] } });
+  const r = await detallesWorkshop(['1'], { rutaCache, fetch: s.fetch, requeridos: true, ...sinEspera().op, ritmo: { ultimo: 0 } });
+  assert.deepEqual(s.llamadas.map((l) => [l.metodo, l.ids]), [['GetCollectionDetails', ['1']], ['GetPublishedFileDetails', ['9']]]);
+  assert.deepEqual(r['1'].requeridos, [{ id: '9', titulo: 'OuroTech Robots' }]);
+  await detallesWorkshop(['1'], { rutaCache, fetch: s.fetch, requeridos: true, ...sinEspera().op, ritmo: { ultimo: 0 } });
+  assert.equal(s.llamadas.length, 2, 'todo en caché');
+});
+
+test('detallesWorkshop: con 429 espera 30 s, 1 min, 2 min; luego para, avisa y no insiste en 30 min', async () => {
+  for (const mensaje of [false, true]) {
+    const rutaCache = tmp();
+    const s = steamFalso({ limitar: 99, mensaje });
+    const z = sinEspera();
+    const informe = {};
+    await detallesWorkshop(['5'], { rutaCache, fetch: s.fetch, dormir: z.op.dormir, informe, ritmo: { ultimo: 0 } });
+    assert.equal(s.llamadas.length, 4, 'un intento y 3 reintentos');
+    assert.deepEqual(z.lista.filter((ms) => ms >= 30000), [30000, 60000, 120000]);
+    assert.equal(informe.limitado, true);
+    const otra = {};
+    await detallesWorkshop(['5'], { rutaCache, fetch: s.fetch, dormir: z.op.dormir, informe: otra, ritmo: { ultimo: 0 } });
+    assert.equal(s.llamadas.length, 4, 'durante la pausa no se llama a Steam');
+    assert.equal(otra.limitado, true);
+  }
+  const recupera = steamFalso({ limitar: 1, detalles: { 5: { title: 'ok' } } });
+  const r = await detallesWorkshop(['5'], { rutaCache: tmp(), fetch: recupera.fetch, ...sinEspera().op, ritmo: { ultimo: 0 } });
+  assert.equal(r['5'].title, 'ok', 'tras una espera, el reintento funciona');
+});
+
+test('detallesWorkshop: sin internet devuelve la caché y no la ensucia', async () => {
+  const rutaCache = tmp();
+  fs.writeFileSync(rutaCache, JSON.stringify({ 5: { title: 'viejo', description: '', tags: [] } }));
+  const antes = fs.readFileSync(rutaCache, 'utf8');
+  const r = await detallesWorkshop(['5', '6'], { rutaCache, fetch: async () => { throw new Error('offline'); }, ritmo: { ultimo: 0 } });
+  assert.equal(r['5'].title, 'viejo');
+  assert.equal(r['6'], undefined);
+  assert.equal(fs.readFileSync(rutaCache, 'utf8'), antes);
+  const sinRed = await detallesWorkshop(['6'], { rutaCache, red: false, fetch: () => assert.fail('no debe usar la red') });
+  assert.equal(sinRed['6'], undefined);
 });
 
 test('pideImportar: detecta «importar la partida» y no otros usos de import', () => {

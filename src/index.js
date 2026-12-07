@@ -37,4 +37,4 @@ export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FU
 export { ponerDespues } from './overrides.js';
 export { desdeTablas } from './conflictos.js';
 export { construirConocimiento, coleccionOrdenada } from './conocimiento.js';
-export { detallesWorkshop, rutaCacheWorkshop, requeridosDesdeHtml, pideImportar } from './workshop.js';
+export { detallesWorkshop, rutaCacheWorkshop, pideImportar, pedirSteam, LimiteSteam } from './workshop.js';
