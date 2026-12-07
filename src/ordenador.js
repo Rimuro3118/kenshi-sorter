@@ -152,7 +152,7 @@ export function ordenar(mods, opciones = {}) {
   });
   const avisos = [];
   const descartadas = [];
-  const aviso = (nivel, tipo, involucrados, texto) => avisos.push({ nivel, tipo, mods: involucrados, texto });
+  const aviso = (nivel, tipo, involucrados, texto, extra) => avisos.push({ nivel, tipo, mods: involucrados, texto, ...extra });
 
   // --- Effective section and position (unclassified mods inherit from the mod above) ----------
   const porActual = mods.map((m, i) => i).filter((i) => mods[i].posActual != null).sort((a, b) => mods[a].posActual - mods[b].posActual);
@@ -204,7 +204,7 @@ export function ordenar(mods, opciones = {}) {
       const kd = k(d);
       if (base.has(kd)) continue;
       if (!idx.has(kd)) {
-        aviso('critico', 'padre-faltante', [m.archivo], `${m.archivo} requiere ${d}, que no está instalado.`);
+        aviso('critico', 'padre-faltante', [m.archivo], `${m.archivo} requiere ${d}, que no está instalado.`, { padre: d });
         continue;
       }
       const j = idx.get(kd);

@@ -20,7 +20,7 @@ import { planEscritura, diffOrden, fichaConfirmacion } from './aplicar.js';
 import crypto from 'node:crypto';
 import { analizarConflictos, indiceVanilla, desdeTablas, SUPUESTOS_FUSION } from './conflictos.js';
 import { FORMATO_PARSER } from './parser.js';
-import { rutaCacheWorkshop } from './workshop.js';
+import { rutaCacheWorkshop, pideImportar } from './workshop.js';
 
 /** Base files in the order the game loads them (later ones win). */
 const ORDEN_BASE = ['gamedata.base', 'newwworld.mod', 'dialogue.mod', 'rebirth.mod'];
@@ -65,6 +65,47 @@ function opcionesConflictos(rutas, op, { base, cache, mods, cargadas }) {
 }
 
 /**
+ * What the Workshop pages say and the .mod files do not (pure): "Required items" that are not
+ * installed or not active (critical), and mods whose description asks to import the save.
+ * @param {{archivo:string, workshopId?:string}[]} activos   mods in mods.cfg
+ * @param {{archivo:string, workshopId?:string}[]} instalados
+ * @param {Record<string,{title?:string,description?:string,requeridos?:{id:string,titulo:string}[]}>} workshop
+ */
+export function revisarWorkshop(activos, instalados, workshop) {
+  const idsActivos = new Set(activos.map((m) => m.workshopId).filter(Boolean));
+  const idsInstalados = new Set(instalados.map((m) => m.workshopId).filter(Boolean));
+  const avisos = [];
+  const importar = [];
+  for (const m of activos) {
+    const w = m.workshopId && workshop[m.workshopId];
+    if (!w) continue;
+    for (const r of w.requeridos || []) {
+      if (idsActivos.has(r.id)) continue;
+      const instalado = idsInstalados.has(r.id);
+      // Steam has no "optional" list, so authors mark optional items in the title.
+      const opcional = /\b(optional|opcional)\b/i.test(r.titulo);
+      avisos.push({
+        nivel: opcional ? 'aviso' : 'critico', tipo: 'requisito-workshop', mods: [m.archivo], requerido: r,
+        texto: `${m.archivo} ${opcional ? 'recomienda (opcional)' : 'necesita'} «${r.titulo}» (Workshop ${r.id}), que ${instalado ? 'está instalado pero no activo en mods.cfg' : 'no está instalado'} (según su página del Workshop).`,
+      });
+    }
+    if (pideImportar(w.description)) importar.push(m.archivo);
+  }
+  return { avisos, checklist: importar.length ? [{ tipo: 'importar-partida', mods: importar }] : [] };
+}
+
+const simple = (t) => String(t).toLowerCase().replace(/\.mod$/, '').replace(/[^a-z0-9]/g, '');
+/** A Workshop requirement already reported from the .mod header (padre-faltante) is not repeated. */
+export function sinDuplicarRequisitos(avisos) {
+  const padres = new Set(avisos.filter((a) => a.tipo === 'padre-faltante' && a.padre).map((a) => `${a.mods[0]}|${simple(a.padre)}`));
+  for (let i = avisos.length - 1; i >= 0; i--) {
+    const a = avisos[i];
+    if (a.tipo === 'requisito-workshop' && padres.has(`${a.mods[0]}|${simple(a.requerido.titulo)}`)) avisos.splice(i, 1);
+  }
+  return avisos;
+}
+
+/**
  * @param {{ juego:string, workshop?:string|null }} rutas
  * @param {{ dirCache:string, todos?:boolean, usarGuias?:boolean, rutaOverrides?:string,
  *           conflictos?:boolean, supuestos?:object,
@@ -100,11 +141,14 @@ export function analizarInstalacion(rutas, op) {
   const cfgPresentes = cfg.filter((f) => porNombre.has(f.toLowerCase()));
   const overrides = leerOverrides(op.rutaOverrides);
   const workshop = op.workshop ?? leerJson(rutaCacheWorkshop(op.dirCache), {}) ?? {};
+  const nombresInstalados = new Set(porNombre.keys());
   const senales = lectura.mods.map((m) => {
     const info = leerInfo(m.ruta);
     const id = m.workshopId || info?.workshopId;
-    return construirSenales(m, setBase, { info, archivos: listarArchivosMod(m.ruta), workshop: (id && workshop[id]) || null });
+    return construirSenales(m, setBase, { info, archivos: listarArchivosMod(m.ruta), workshop: (id && workshop[id]) || null, instalados: nombresInstalados });
   });
+  const ws = revisarWorkshop(lectura.mods, instalados, workshop);
+  avisos.push(...ws.avisos);
   const cargadas = op.reglas || cargarReglas();
   const clasificacion = clasificarTodos(senales, cargadas, { overrides, usarGuias: op.usarGuias !== false });
 
@@ -125,6 +169,7 @@ export function analizarInstalacion(rutas, op) {
   const entradas = construirEntradas(lectura.mods, cfgPresentes, setBase, { secciones: clasificacion, overrides, conConflicto });
   const r = ordenar(entradas, { base: setBase });
   avisos.push(...r.avisos);
+  sinDuplicarRequisitos(avisos);
   const automaticos = new Set(entradas.filter((e) => e.automatico).map((e) => e.archivo.toLowerCase()));
 
   const huellas = Object.fromEntries(lectura.mods.filter((m) => m.huella).map((m) => [m.archivo.toLowerCase(), m.huella]));
@@ -168,6 +213,7 @@ export function analizarInstalacion(rutas, op) {
     avisos,
     descartadas: r.descartadas,
     diff,
+    checklist: ws.checklist,
     // With --todos the proposal activates installed mods that are not in mods.cfg: never written.
     conflictos,
     escribible: !op.todos,

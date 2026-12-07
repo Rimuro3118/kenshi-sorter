@@ -21,6 +21,21 @@ const INFO = `<?xml version="1.0"?>
   </tags>
 </ModData>`;
 
+test('construirSenales: lo que viene de un mod no instalado, no base y no requerido cuenta como propio (fusionado)', () => {
+  const base = new Set(['gamedata.base']);
+  const datos = leerModBuffer(escribirMod({
+    dependencias: ['Requerido.mod'],
+    registros: [...registros('FACTION', 'leviathan armour.mod', 1), ...registros('SQUAD_TEMPLATE', 'leviathan armour.mod', 2),
+      ...registros('ARMOUR', 'Requerido.mod', 1), ...registros('ARMOUR', 'Instalado.mod', 1)],
+  }));
+  const leido = { archivo: 'Arachnids.mod', estado: 'ok', datos };
+  const s = construirSenales(leido, base, { instalados: new Set(['arachnids.mod', 'instalado.mod']) });
+  assert.deepEqual(s.registros.porTipo, { FACTION: { nuevos: 1, editados: 0 }, SQUAD_TEMPLATE: { nuevos: 2, editados: 0 }, ARMOUR: { nuevos: 0, editados: 2 } });
+  assert.deepEqual(s.editados.map((e) => e.tipo), ['ARMOUR', 'ARMOUR']);
+  const sin = construirSenales(leido, base);
+  assert.equal(sin.registros.porTipo.FACTION.nuevos, 0, 'sin lista de instalados no se supone nada');
+});
+
 test('parsearInfo: id, título con entidades y tags; id 0 o ausente = null', () => {
   assert.deepEqual(parsearInfo(INFO), { workshopId: '1294785581', titulo: "Remnant Warden's Bounty & Mod", tags: ['Buildings', 'Clothing/Armour'] });
   assert.deepEqual(parsearInfo('<ModData><id>0</id></ModData>'), { workshopId: null, titulo: null, tags: [] });

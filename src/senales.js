@@ -69,7 +69,8 @@ export function listarArchivosMod(rutaMod, { maximo = 5000 } = {}) {
  * Builds the signals of a read mod (pure).
  * @param {{ archivo:string, workshopId?:string|null, estado:string, datos?:object }} leido  from leerMods
  * @param {Set<string>} base
- * @param {{ info?: {workshopId,titulo,tags}|null, archivos?: string[], workshop?: {description,tags}|null }} [extra]
+ * @param {{ info?: {workshopId,titulo,tags}|null, archivos?: string[], workshop?: {description,tags}|null,
+ *           instalados?: Set<string> }} [extra]  instalados: lowercase file names, to spot merged-in content
  *   workshop: cached Workshop details (description replaces the shorter .mod header one; tags add)
  */
 export function construirSenales(leido, base, extra = {}) {
@@ -82,14 +83,19 @@ export function construirSenales(leido, base, extra = {}) {
   // list names say what the mod does ("vendor money" on squads). New records carry every field.
   const editados = [];
   if (leido.estado === 'ok' && leido.datos) {
-    const o = clasificarOrigenes(leido.datos, leido.archivo, base);
+    dependencias = leido.datos.cabecera.dependencias;
+    // Records from a mod that is neither installed, base nor a declared requirement were merged in
+    // by the author (e.g. Arachnids carries "leviathan armour.mod"): they are this mod's own content.
+    const deps = new Set(dependencias.map((d) => d.toLowerCase()));
+    const fusionados = new Set(extra.instalados ? leido.datos.registros.map((r) => r.origen)
+      .filter((x) => x && x !== leido.archivo.toLowerCase() && !base.has(x) && !extra.instalados.has(x) && !deps.has(x)) : []);
+    const o = clasificarOrigenes(leido.datos, leido.archivo, base, fusionados);
     for (const [t, v] of Object.entries(o.porTipo)) porTipo[t] = { nuevos: v.nuevos, editados: v.vanilla + v.otros };
     total = o.total;
-    dependencias = leido.datos.cabecera.dependencias;
     descripcion = leido.datos.cabecera.descripcion || '';
     const propio = leido.archivo.toLowerCase();
     for (const r of leido.datos.registros) {
-      if (!r.origen || r.origen === propio) continue;
+      if (!r.origen || r.origen === propio || fusionados.has(r.origen)) continue;
       editados.push({ tipo: r.tipo, campos: [...new Set((r.campos || []).map((c) => c[1]))], refs: [...new Set((r.referencias || []).map((x) => x[0]))] });
     }
   }

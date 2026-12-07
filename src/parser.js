@@ -309,7 +309,7 @@ export function leerArchivoMod(ruta, opciones) {
  *             referenciasExternas:Record<string,number>, referenciasAEditados:Record<string,number>,
  *             referenciasVanilla:number }}
  */
-export function clasificarOrigenes(datos, archivo, base = new Set()) {
+export function clasificarOrigenes(datos, archivo, base = new Set(), propiosExtra = new Set()) {
   const propio = String(archivo).toLowerCase();
   const out = {
     total: 0, nuevos: 0, edicionesVanilla: 0, edicionesOtros: {}, sinOrigen: 0, porTipo: {},
@@ -324,7 +324,7 @@ export function clasificarOrigenes(datos, archivo, base = new Set()) {
     if (!r.origen) {
       out.sinOrigen++;
       t.nuevos++; // no origin part: treated as the mod's own record
-    } else if (r.origen === propio) {
+    } else if (r.origen === propio || propiosExtra.has(r.origen)) {
       out.nuevos++;
       t.nuevos++;
     } else if (base.has(r.origen)) {

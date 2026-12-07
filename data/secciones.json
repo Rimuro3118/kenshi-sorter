@@ -637,11 +637,44 @@
     },
     {
       "codigo": "5",
-      "nombre": "Facciones, facciones menores y recompensas"
+      "nombre": "Ediciones de facciones, facciones menores y recompensas"
     },
     {
       "codigo": "5.1",
-      "nombre": "Facciones nuevas",
+      "nombre": "Ediciones de facciones",
+      "senales": {
+        "registrosEditados": [
+          "FACTION",
+          "SQUAD_TEMPLATE",
+          "PLATOON"
+        ]
+      },
+      "firmas": [
+        {
+          "que": "Cambia {n} {escuadrón o facción existente|escuadrones o facciones existentes}",
+          "editados": {
+            "SQUAD_TEMPLATE": [
+              "squad",
+              "squad2",
+              "leader",
+              "animals",
+              "AI packages",
+              "faction"
+            ],
+            "FACTION": [
+              "relations",
+              "coexistence",
+              "bar squads",
+              "roaming squads",
+              "residents"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "codigo": "5.2",
+      "nombre": "Facciones menores",
       "senales": {
         "registrosNuevos": [
           "FACTION",
@@ -664,7 +697,18 @@
           "clan",
           "order",
           "cult",
-          "guild"
+          "guild",
+          "minor faction",
+          "bandit",
+          "bandits",
+          "roaming",
+          "roamers",
+          "squad",
+          "squads",
+          "patrol",
+          "patrols",
+          "raid",
+          "raids"
         ]
       },
       "firmas": [
@@ -693,52 +737,6 @@
               "ARMOUR",
               "WEAPON",
               "ANIMAL_CHARACTER"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "codigo": "5.2",
-      "nombre": "Facciones menores",
-      "senales": {
-        "registrosEditados": [
-          "FACTION",
-          "SQUAD_TEMPLATE",
-          "PLATOON"
-        ],
-        "texto": [
-          "minor faction",
-          "bandit",
-          "bandits",
-          "roaming",
-          "roamers",
-          "squad",
-          "squads",
-          "patrol",
-          "patrols",
-          "raid",
-          "raids"
-        ]
-      },
-      "firmas": [
-        {
-          "que": "Cambia {n} {escuadrón o facción existente|escuadrones o facciones existentes}",
-          "editados": {
-            "SQUAD_TEMPLATE": [
-              "squad",
-              "squad2",
-              "leader",
-              "animals",
-              "AI packages",
-              "faction"
-            ],
-            "FACTION": [
-              "relations",
-              "coexistence",
-              "bar squads",
-              "roaming squads",
-              "residents"
             ]
           }
         }

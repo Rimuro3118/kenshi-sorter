@@ -32,9 +32,9 @@ export {
   marcaTiempo, planEscritura, diffOrden, fichaConfirmacion, textoModsCfg, kenshiAbierto,
   listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo, RESPALDOS_A_CONSERVAR,
 } from './aplicar.js';
-export { analizarInstalacion } from './analisis.js';
+export { analizarInstalacion, revisarWorkshop } from './analisis.js';
 export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FUSION } from './conflictos.js';
 export { ponerDespues } from './overrides.js';
 export { desdeTablas } from './conflictos.js';
 export { construirConocimiento, coleccionOrdenada } from './conocimiento.js';
-export { detallesWorkshop, rutaCacheWorkshop } from './workshop.js';
+export { detallesWorkshop, rutaCacheWorkshop, requeridosDesdeHtml, pideImportar } from './workshop.js';
