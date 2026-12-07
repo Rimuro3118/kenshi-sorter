@@ -260,3 +260,38 @@ test('secciones.json real: las firmas usan frases con {n} y Economía tiene tien
   assert.ok(codigos.indexOf('10.1') < codigos.indexOf('10.2'));
   assert.ok(reglas.secciones.filter((s) => s.firmas.length).length >= 6);
 });
+
+test('decisión «soloEste»: no se generaliza a mods parecidos', () => {
+  const ej = sn('Moneybags.mod', { SQUAD_TEMPLATE: [0, 5] }, { workshopId: '1', titulo: 'Moneybags traders', editados: Array.from({ length: 5 }, () => ed('SQUAD_TEMPLATE', ['bed usage cost'])) });
+  const nuevo = sn('Moneybags 2.mod', { SQUAD_TEMPLATE: [0, 4] }, { titulo: 'Moneybags traders II', editados: Array.from({ length: 4 }, () => ed('SQUAD_TEMPLATE', ['bed usage cost'])) });
+  const out = clasificarTodos([ej, nuevo], { reglas: RB, conocimiento: null }, { overrides: { mods: { 1: { seccion: '10.2', soloEste: true } } } });
+  assert.equal(out['moneybags.mod'].seccion, '10.2', 'la decisión se aplica a su mod');
+  assert.notEqual(out['moneybags 2.mod'].explicacion.startsWith('Se parece'), true, 'pero no enseña a otros');
+});
+
+test('tu colección pesa más que las guías y el contenido; tu decisión pesa más que tu colección', () => {
+  const mod = sn('Drift.mod', { RACE: [5], ARMOUR: [3] }, { workshopId: '77' });
+  const conocido = { s: { 3.1: 1 } };
+  const r = clasificar(mod, C, { conocido, coleccion: { s: '7.1', f: 'mods actuales' } });
+  assert.deepEqual([r.seccion, r.confianza], ['7.1', 'alta']);
+  assert.equal(r.explicacion, 'Así está en tu colección «mods actuales» → Armaduras');
+  assert.equal(clasificar(mod, C, { conocido }).seccion, '3.1', 'sin colección manda la guía');
+  const d = clasificar(mod, C, { conocido, coleccion: { s: '7.1' }, override: { seccion: '8' } });
+  assert.equal(d.seccion, '8');
+  assert.equal(d.sugerencia.seccion, '7.1', 'lo que BEEP sugería incluye tu colección');
+  assert.equal(clasificar(mod, C, { coleccion: { s: '99' } }).seccion, '3.1', 'un código inexistente se ignora');
+  const out = clasificarTodos([mod], { reglas: C, conocimiento: null }, { colecciones: { mods: { 77: { s: '7.1' } } } });
+  assert.equal(out['drift.mod'].seccion, '7.1');
+});
+
+test('señal débil de 8.2: facción nueva con ≥4 investigaciones y ≥2 lugares, confianza baja; nunca sobre guías ni colección', () => {
+  const { reglas } = cargarReglas();
+  const fac = (res, town) => sn('Imperio.mod', { FACTION: [1], SQUAD_TEMPLATE: [12], CHARACTER: [20], RESEARCH: [res], TOWN: [town] });
+  const r = clasificar(fac(4, 2), reglas);
+  assert.deepEqual([r.seccion, r.confianza], ['8.2', 'baja']);
+  assert.match(r.explicacion, /^Crea una facción con 4 investigaciones y 2 lugares \(señal débil\) → /);
+  assert.equal(clasificar(fac(3, 3), reglas).seccion, '5.2', 'por debajo del umbral: facción menor');
+  assert.equal(clasificar(fac(1, 9), reglas).seccion, '5.2');
+  assert.equal(clasificar(fac(4, 2), reglas, { conocido: { s: { 5.2: 2 } } }).seccion, '5.2', 'las guías mandan');
+  assert.equal(clasificar(fac(4, 2), reglas, { coleccion: { s: '5.2' } }).seccion, '5.2', 'tu colección manda');
+});

@@ -1443,6 +1443,13 @@
     "umbral": 0.5,
     "descripcion": "Los mods que colocaste tú (overrides.json) son ejemplos: un mod cuyos rasgos (tipos de registro nuevos/editados, campos editados, tags, palabras del título) se parecen al menos un \"umbral\" (Jaccard) suma pesos.aprendido × similitud a la sección de ese ejemplo."
   },
+  "expansionFaccion": {
+    "desde": "5.2",
+    "hacia": "8.2",
+    "minInvestigaciones": 4,
+    "minLugares": 2,
+    "descripcion": "Señal débil: una facción nueva (5.2) que además crea al menos minInvestigaciones investigaciones y minLugares lugares (TOWN) pasa a 8.2 con confianza baja. No se aplica si la colocan las guías, tu colección o tu decisión. Pendiente de validar con las colecciones completas."
+  },
   "overhaul": {
     "seccion": "8.2",
     "minEditados": 300,

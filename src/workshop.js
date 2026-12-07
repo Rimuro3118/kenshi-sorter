@@ -74,7 +74,8 @@ export const pideImportar = (descripcion) => String(descripcion || '').split(/[.
  * @param {{ rutaCache:string, fetch?:typeof fetch, red?:boolean, requeridos?:boolean, forzar?:boolean,
  *           informe?:object, dormir?:Function, pausaMs?:number, esperas?:number[], timeoutMs?:number, ahora?:Function, ritmo?:object }} op
  *   red: false = never touch the network (cache only).
- *   requeridos: also read the Required items (GetCollectionDetails "children", same batches).
+ *   requeridos: also read the Required items (GetCollectionDetails "children", same batches). Only a
+ *   clear answer (result 1 with a children list) is saved; otherwise the mod stays "not verified".
  *   forzar: ask again even if the cache is less than a week old.
  *   informe: filled with { pedidos, nuevos, limitado } for the caller to tell the user.
  * @returns {Promise<Record<string,{title,description,tags,leido,requeridos?,noEncontrado?}>>}
@@ -113,12 +114,21 @@ export async function detallesWorkshop(ids, { rutaCache, fetch: fetchFn = global
       }
     }
     if (requeridos) {
-      const faltanHijos = todos.filter((id) => cache[id] && !cache[id].noEncontrado && !cache[id].requeridos);
+      // A failed or unclear answer is "not verified", never an empty list: the mod keeps no
+      // `requeridos` and only the attempt date is saved, so it is not asked again for a week.
+      const intentado = (e) => e.requeridosIntento && t - e.requeridosIntento < SEMANA_MS;
+      const faltanHijos = todos.filter((id) => cache[id] && !cache[id].noEncontrado && !cache[id].requeridos && (forzar || !intentado(cache[id])));
       for (const lote of lotes(faltanHijos)) {
         const rc = await pedir('GetCollectionDetails', conIds(lote, 'collectioncount'));
         if (!rc) break;
-        const hijos = new Map((rc.collectiondetails || []).map((x) => [String(x.publishedfileid), (x.children || []).map((h) => String(h.publishedfileid))]));
-        for (const id of lote) cache[id].requeridos = (hijos.get(id) || []).map((h) => ({ id: h }));
+        const porId = new Map((rc.collectiondetails || []).map((x) => [String(x.publishedfileid), x]));
+        for (const id of lote) {
+          const x = porId.get(id);
+          if (x && x.result === 1 && Array.isArray(x.children)) {
+            cache[id].requeridos = x.children.map((h) => ({ id: String(h.publishedfileid) }));
+            delete cache[id].requeridosIntento;
+          } else cache[id].requeridosIntento = t;
+        }
         cambios++;
       }
       // Titles of required items: from the cache or one more batched call (they are cached too).

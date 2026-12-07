@@ -21,6 +21,7 @@ import crypto from 'node:crypto';
 import { analizarConflictos, indiceVanilla, desdeTablas, SUPUESTOS_FUSION } from './conflictos.js';
 import { FORMATO_PARSER } from './parser.js';
 import { rutaCacheWorkshop, pideImportar } from './workshop.js';
+import { leerColeccionesUsuario, rutaColeccionesUsuario } from './colecciones.js';
 
 /** Base files in the order the game loads them (later ones win). */
 const ORDEN_BASE = ['gamedata.base', 'newwworld.mod', 'dialogue.mod', 'rebirth.mod'];
@@ -91,6 +92,14 @@ export function revisarWorkshop(activos, instalados, workshop) {
     }
     if (pideImportar(w.description)) importar.push(m.archivo);
   }
+  // No data is not "no requirements": say which Workshop mods could not be checked.
+  const sinVerificar = activos.filter((m) => m.workshopId && !workshop[m.workshopId]?.requeridos && !workshop[m.workshopId]?.noEncontrado).map((m) => m.archivo);
+  if (sinVerificar.length) {
+    avisos.push({
+      nivel: 'info', tipo: 'requisitos-no-verificados', mods: sinVerificar,
+      texto: `Requisitos no verificados (sin datos del Workshop todavía) en ${sinVerificar.length} ${sinVerificar.length === 1 ? 'mod' : 'mods'}: ${sinVerificar.join(', ')}.`,
+    });
+  }
   return { avisos, checklist: importar.length ? [{ tipo: 'importar-partida', mods: importar }] : [] };
 }
 
@@ -150,7 +159,9 @@ export function analizarInstalacion(rutas, op) {
   const ws = revisarWorkshop(lectura.mods, instalados, workshop);
   avisos.push(...ws.avisos);
   const cargadas = op.reglas || cargarReglas();
-  const clasificacion = clasificarTodos(senales, cargadas, { overrides, usarGuias: op.usarGuias !== false });
+  // The user's own Workshop collections (next to overrides.json); null when not imported.
+  const colecciones = op.colecciones !== undefined ? op.colecciones : leerColeccionesUsuario(rutaColeccionesUsuario(op.rutaOverrides));
+  const clasificacion = clasificarTodos(senales, cargadas, { overrides, usarGuias: op.usarGuias !== false, colecciones });
 
   // --- Field conflicts (phase 5). The current order is analysed first: the mods with real (not
   // intentional) conflicts are the only low-confidence ones that wait for confirmation. ---------

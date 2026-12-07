@@ -33,6 +33,7 @@ export {
   listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo, RESPALDOS_A_CONSERVAR,
 } from './aplicar.js';
 export { analizarInstalacion, revisarWorkshop } from './analisis.js';
+export { leerColeccionesUsuario, rutaColeccionesUsuario, desdeColecciones, desdeInventario } from './colecciones.js';
 export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FUSION } from './conflictos.js';
 export { ponerDespues } from './overrides.js';
 export { desdeTablas } from './conflictos.js';

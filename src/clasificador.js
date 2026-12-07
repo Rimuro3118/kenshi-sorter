@@ -327,7 +327,10 @@ export function buscarConocido(sn, conocimiento) {
  * Classifies one mod.
  * @param {ReturnType<import('./senales.js').construirSenales>} sn
  * @param {ReturnType<typeof compilarReglas>} c
- * @param {{ conocido?: {s?:Record<string,number>, p?:number}|null, override?: {seccion?:string}|null }} [op]
+ * @param {{ conocido?: {s?:Record<string,number>, p?:number}|null, override?: {seccion?:string}|null,
+ *           coleccion?: {s:string, f?:string}|null }} [op]
+ *   coleccion: the section the user's own Workshop collection gives this mod (beats guides and
+ *   content, loses to the user's decision).
  * @returns {{ archivo, seccion:string|null, contenido:string|null, esParche, esSeparador, anclaje, fijo,
  *            posGuia, porGuias, override, confianza:'alta'|'media'|'baja'|'ninguna', puntos, margen,
  *            revisar, motivos, alternativas }}
@@ -336,6 +339,7 @@ export function clasificar(sn, c, op = {}) {
   const { r } = c;
   const conocido = op.conocido || null;
   const override = op.override || null;
+  const coleccion = op.coleccion || null;
   const archivo = sn.archivo.toLowerCase();
   const nombres = [String(sn.titulo || '').toLowerCase(), archivo.replace(/\.mod$/, '')];
   const salida = {
@@ -418,6 +422,22 @@ export function clasificar(sn, c, op = {}) {
     res = { ...res, seccion: anclaje.seccion, anclaje: { posicion: anclaje.posicion ?? 1 }, confianza: 'alta', revisar: false };
     res.motivos = [{ codigo: anclaje.seccion, fuente: 'anclaje', puntos: 0, detalle: anclaje.fuente || 'mega-mod anclado' }, ...res.motivos];
   }
+  // Weak signal: a new faction that also brings enough research and places looks like a faction
+  // expansion (8.2). Only when nothing stronger (guides, the user's collection) placed it; low confidence.
+  const ex = r.expansionFaccion;
+  const nuevos = (t) => sn.registros?.porTipo?.[t]?.nuevos || 0;
+  if (ex && !anclaje && !conocido?.s && !coleccion && res.seccion === ex.desde && c.indice.has(ex.hacia)
+    && nuevos('RESEARCH') >= ex.minInvestigaciones && nuevos('TOWN') >= ex.minLugares) {
+    const detalle = `Crea una facción con ${nuevos('RESEARCH')} investigaciones y ${nuevos('TOWN')} lugares (señal débil)`;
+    res = { ...res, seccion: ex.hacia, confianza: 'baja', revisar: true, expansion: detalle };
+    res.motivos = [{ codigo: ex.hacia, fuente: 'expansion', puntos: 0, detalle }, ...res.motivos];
+  }
+  // The user's own collection beats guides and content (only their decision beats it).
+  if (coleccion?.s && c.indice.has(coleccion.s)) {
+    const detalle = coleccion.f ? `tu colección «${coleccion.f}»` : 'tu colección';
+    res = { ...res, seccion: coleccion.s, contenido: null, confianza: 'alta', revisar: false, expansion: undefined, coleccion: detalle };
+    res.motivos = [{ codigo: coleccion.s, fuente: 'coleccion', puntos: 0, detalle }, ...res.motivos];
+  }
   // What BEEP would suggest without the user's decision (exported with the decisions).
   res.sugerencia = { seccion: res.seccion, confianza: res.confianza, explicacion: explicar(res, motivos, c) };
   if (override?.seccion && c.indice.has(override.seccion)) {
@@ -426,7 +446,7 @@ export function clasificar(sn, c, op = {}) {
   }
 
   const elegida = (m) => m.codigo && res.seccion && (m.codigo === res.seccion || macroDe(m.codigo) === macroDe(res.seccion) || m.codigo === res.contenido);
-  const prioridad = (m) => ({ override: 5, anclaje: 4, 'sin-clasificar': 3, parche: 2 })[m.fuente] ?? (elegida(m) ? 1 : 0);
+  const prioridad = (m) => ({ override: 6, coleccion: 5, anclaje: 4, expansion: 4, 'sin-clasificar': 3, parche: 2 })[m.fuente] ?? (elegida(m) ? 1 : 0);
   res.motivos = [...res.motivos].sort((a, b) => prioridad(b) - prioridad(a) || b.puntos - a.puntos).slice(0, 6);
   res.explicacion = res.override ? `Lo elegiste tú → ${nombreSeccion(c, res.seccion)}` : res.sugerencia.explicacion;
   return res;
@@ -446,6 +466,8 @@ export function explicar(res, motivos, c) {
   if (res.fijo) return res.fijo === 'primero' ? 'Va siempre al principio' : 'Va siempre al final';
   if (res.seccion == null) return 'Sin pruebas suficientes de lo que hace: conserva su sitio';
   const destino = nombreSeccion(c, res.seccion);
+  if (res.coleccion) return `Así está en ${res.coleccion} → ${destino}`;
+  if (res.expansion) return `${res.expansion} → ${destino}`;
   const objetivo = res.contenido ?? res.seccion;
   const propios = motivos.filter((m) => m.codigo && (m.codigo === objetivo || m.codigo === res.seccion || (m.fuente !== 'guia' && macroDe(m.codigo) === macroDe(objetivo))));
   // The evidence that weighed most; words and tags only when nothing else supports the section.
@@ -498,15 +520,16 @@ export function mejorEjemplo(mios, ejemplos, cfg = {}) {
 }
 
 /** Classifies a list of signals with guides and overrides. Returns a map lowercase file -> result. */
-export function clasificarTodos(lista, { reglas, conocimiento }, { overrides = null, usarGuias = true } = {}) {
+export function clasificarTodos(lista, { reglas, conocimiento }, { overrides = null, usarGuias = true, colecciones = null } = {}) {
   const out = {};
   const mods = overrides?.mods || {};
   const overrideDe = (sn) => (sn.workshopId && mods[sn.workshopId]) || mods[sn.archivo.toLowerCase()] || null;
   // The mods the user placed by hand are the examples to learn from.
-  const ejemplos = lista.filter((sn) => overrideDe(sn)?.seccion).map((sn) => ({ titulo: sn.titulo, seccion: overrideDe(sn).seccion, rasgos: rasgos(sn) }));
+  const ejemplos = lista.filter((sn) => overrideDe(sn)?.seccion && !overrideDe(sn).soloEste).map((sn) => ({ titulo: sn.titulo, seccion: overrideDe(sn).seccion, rasgos: rasgos(sn) }));
   for (const sn of lista) {
     const override = overrideDe(sn);
-    out[sn.archivo.toLowerCase()] = { ...clasificar(sn, reglas, { conocido: usarGuias ? buscarConocido(sn, conocimiento) : null, override, ejemplos: override ? [] : ejemplos }), titulo: sn.titulo, workshopId: sn.workshopId };
+    const coleccion = (sn.workshopId && colecciones?.mods?.[sn.workshopId]) || null;
+    out[sn.archivo.toLowerCase()] = { ...clasificar(sn, reglas, { conocido: usarGuias ? buscarConocido(sn, conocimiento) : null, override, coleccion, ejemplos: override ? [] : ejemplos }), titulo: sn.titulo, workshopId: sn.workshopId };
   }
   return out;
 }

@@ -82,6 +82,25 @@ test('detallesWorkshop: Required items con GetCollectionDetails y sus títulos e
   assert.equal(s.llamadas.length, 2, 'todo en caché');
 });
 
+test('detallesWorkshop: una respuesta sin datos fiables deja los requisitos «no verificados» y no se guarda como lista vacía', async () => {
+  const rutaCache = tmp();
+  fs.writeFileSync(rutaCache, JSON.stringify({ 1: { title: 'A', description: '', tags: [], leido: Date.now() } }));
+  let llamadas = 0;
+  const fetch = async (url) => {
+    llamadas++;
+    const response = url.includes('GetCollectionDetails') ? { collectiondetails: [{ publishedfileid: '1', result: 9 }] } : { publishedfiledetails: [{ publishedfileid: '1', result: 1, title: 'A' }] };
+    return { status: 200, ok: true, text: async () => JSON.stringify({ response }) };
+  };
+  const op = { rutaCache, fetch, requeridos: true, ...sinEspera().op, ritmo: { ultimo: 0 } };
+  const r = await detallesWorkshop(['1'], op);
+  assert.equal(r['1'].requeridos, undefined, 'no verificado');
+  assert.ok(r['1'].requeridosIntento);
+  await detallesWorkshop(['1'], op);
+  assert.equal(llamadas, 1, 'el intento cuenta como caché una semana');
+  await detallesWorkshop(['1'], { ...op, forzar: true });
+  assert.equal(llamadas, 3, 'forzar vuelve a pedir detalles y requisitos');
+});
+
 test('detallesWorkshop: con 429 espera 30 s, 1 min, 2 min; luego para, avisa y no insiste en 30 min', async () => {
   for (const mensaje of [false, true]) {
     const rutaCache = tmp();
@@ -128,11 +147,13 @@ test('revisarWorkshop: requisito del Workshop no instalado o inactivo es crític
     9: { description: 'nada' },
   };
   const r = revisarWorkshop(activos, instalados, workshop);
-  assert.deepEqual(r.avisos.map((a) => [a.nivel, a.tipo, a.requerido.id]), [['critico', 'requisito-workshop', '5'], ['critico', 'requisito-workshop', '7']]);
+  assert.deepEqual(r.avisos.filter((a) => a.requerido).map((a) => [a.nivel, a.tipo, a.requerido.id]), [['critico', 'requisito-workshop', '5'], ['critico', 'requisito-workshop', '7']]);
+  assert.deepEqual(r.avisos.find((a) => a.tipo === 'requisitos-no-verificados').mods, ['Base.mod'], 'sin datos no es «sin requisitos»');
   assert.match(r.avisos[0].texto, /no está instalado/);
   assert.match(r.avisos[1].texto, /no activo/);
   assert.deepEqual(r.checklist, [{ tipo: 'importar-partida', mods: ['Ouro.mod'] }]);
-  assert.deepEqual(revisarWorkshop(activos, instalados, {}), { avisos: [], checklist: [] });
+  const vacio = revisarWorkshop(activos, instalados, {});
+  assert.deepEqual([vacio.avisos.map((a) => [a.nivel, a.tipo, a.mods]), vacio.checklist], [[['info', 'requisitos-no-verificados', ['Ouro.mod', 'Base.mod']]], []]);
   const opcional = revisarWorkshop(activos, instalados, { 1: { requeridos: [{ id: '5', titulo: 'Guardian animation patch (optional)' }] } });
   assert.equal(opcional.avisos[0].nivel, 'aviso', 'un requisito marcado (optional) no es crítico');
 });
@@ -156,4 +177,20 @@ test('detallesWorkshop: sin internet devuelve la caché y no la ensucia', async 
   assert.equal(r['6'], undefined);
   const sinRed = await detallesWorkshop(['6'], { rutaCache, red: false, fetch: () => assert.fail('no debe usar la red') });
   assert.equal(sinRed['6'], undefined);
+});
+
+test('colecciones del usuario: desde el inventario solo lo decidido (ordenado/manual); desde steam-collections, la sección', async () => {
+  const { desdeInventario, desdeColecciones } = await import('../src/colecciones.js');
+  const inv = {
+    colecciones: { 3741333183: { etiqueta: 'A', nombre: 'mods actuales' }, 3726810180: { etiqueta: 'B', nombre: 'mods de todo un poco' } },
+    mods: [
+      { id: '1', separador: '7.1', estado: 'manual', colecciones: 'AB' },
+      { id: '2', separador: '5.2', estado: 'sugerido', colecciones: 'A' },
+      { id: '3', separador: 'TRAD', estado: 'ordenado', colecciones: 'B' },
+      { id: '4', separador: '10', estado: 'ordenado', colecciones: 'B' },
+    ],
+  };
+  assert.deepEqual(desdeInventario(inv).mods, { 1: { s: '7.1', f: 'mods actuales' }, 4: { s: '10', f: 'mods de todo un poco' } });
+  const col = { colecciones: [{ id: '9', titulo: 'Mía', mods: [{ id: '1', seccion: '8.2' }, { id: '2', seccion: null }] }] };
+  assert.deepEqual(desdeColecciones(col), { version: 1, fuentes: [{ id: '9', nombre: 'Mía' }], mods: { 1: { s: '8.2', f: 'Mía' } } });
 });

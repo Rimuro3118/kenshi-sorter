@@ -4,7 +4,9 @@
  *
  *   { "version": 1, "mods": { "2822248814": {
  *       "seccion": "7.1", "antesDe": ["X.mod"], "despuesDe": [], "nota": "",
- *       "fijar": true, "fijadoBajo": "Vecino.mod" } } }
+ *       "fijar": true, "fijadoBajo": "Vecino.mod", "soloEste": true } } }
+ *
+ * "soloEste": the decision is not learned from (similar mods are not pulled to the same section).
  *
  * "fijar" stores the name of the mod that was right above it WHEN it was pinned ("fijadoBajo";
  * null = it was the first of the list). It is not recalculated on later runs.
@@ -38,6 +40,7 @@ export function limpiarOverrides(datos) {
       e.fijar = true;
       if ('fijadoBajo' in o) e.fijadoBajo = o.fijadoBajo ?? null;
     }
+    if (o.soloEste) e.soloEste = true; // a one-off decision: not an example for similar mods
     if (o.nota) e.nota = String(o.nota);
     if (Object.keys(e).length) mods[k] = e;
   }
