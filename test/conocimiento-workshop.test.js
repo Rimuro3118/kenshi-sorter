@@ -121,16 +121,55 @@ test('detallesWorkshop: con 429 espera 30 s, 1 min, 2 min; luego para, avisa y n
   assert.equal(r['5'].title, 'ok', 'tras una espera, el reintento funciona');
 });
 
-test('detallesWorkshop: sin internet devuelve la caché y no la ensucia', async () => {
+test('detallesWorkshop: sin internet devuelve la caché, no guarda intentos y espera 30 min para reintentar', async () => {
   const rutaCache = tmp();
   fs.writeFileSync(rutaCache, JSON.stringify({ 5: { title: 'viejo', description: '', tags: [] } }));
-  const antes = fs.readFileSync(rutaCache, 'utf8');
-  const r = await detallesWorkshop(['5', '6'], { rutaCache, fetch: async () => { throw new Error('offline'); }, ritmo: { ultimo: 0 } });
+  let t = 1_000_000;
+  let llamadas = 0;
+  const op = { rutaCache, fetch: async () => { llamadas++; throw new Error('offline'); }, ritmo: { ultimo: 0 }, ahora: () => t, requeridos: true };
+  const informe = {};
+  const r = await detallesWorkshop(['5', '6'], { ...op, informe });
   assert.equal(r['5'].title, 'viejo');
   assert.equal(r['6'], undefined);
-  assert.equal(fs.readFileSync(rutaCache, 'utf8'), antes);
+  assert.equal(informe.sinRed, true);
+  assert.equal(llamadas, 1, 'no sigue con los requisitos tras el fallo');
+  const guardado = JSON.parse(fs.readFileSync(rutaCache, 'utf8'));
+  assert.deepEqual(guardado['5'], { title: 'viejo', description: '', tags: [] }, 'el mod no queda marcado');
+  assert.equal(guardado['6'], undefined);
+  t += 29 * 60_000;
+  await detallesWorkshop(['6'], op);
+  assert.equal(llamadas, 1, 'respeta la pausa de 30 min');
+  t += 2 * 60_000;
+  await detallesWorkshop(['6'], op);
+  assert.equal(llamadas, 2, 'pasada la pausa vuelve a intentarlo');
   const sinRed = await detallesWorkshop(['6'], { rutaCache, red: false, fetch: () => assert.fail('no debe usar la red') });
   assert.equal(sinRed['6'], undefined);
+});
+
+test('detallesWorkshop: un 429, timeout o respuesta rota en los requisitos no cuenta como intento de una semana', async () => {
+  const fallos = {
+    limite: async () => ({ status: 429, ok: false, text: async () => '' }),
+    timeout: async () => { throw new DOMException('timeout', 'TimeoutError'); },
+    http: async () => ({ status: 503, ok: false, text: async () => '' }),
+    rota: async () => ({ status: 200, ok: true, text: async () => JSON.stringify({ response: {} }) }),
+  };
+  for (const [nombre, falla] of Object.entries(fallos)) {
+    const rutaCache = tmp();
+    let t = 1_000_000;
+    fs.writeFileSync(rutaCache, JSON.stringify({ 1: { title: 'A', description: '', tags: [], leido: t } }));
+    let bien = false;
+    const fetch = (url, o) => (bien ? steamFalso({ hijos: { 1: ['2'] }, detalles: { 2: { title: 'B' } } }).fetch(url, o) : falla(url, o));
+    const op = { rutaCache, fetch, requeridos: true, ...sinEspera().op, ritmo: { ultimo: 0 }, ahora: () => t };
+    await detallesWorkshop(['1'], op);
+    const c = JSON.parse(fs.readFileSync(rutaCache, 'utf8'));
+    assert.equal(c['1'].requeridosIntento, undefined, `${nombre}: no se guarda como intento`);
+    assert.equal(c['1'].requeridos, undefined, `${nombre}: no es lista vacía`);
+    assert.ok(c._meta.limitadoHasta || c._meta.sinRedHasta, `${nombre}: pausa`);
+    bien = true;
+    t += 31 * 60_000;
+    const r = await detallesWorkshop(['1'], op);
+    assert.deepEqual(r['1'].requeridos, [{ id: '2', titulo: 'B' }], `${nombre}: reintenta tras 30 min`);
+  }
 });
 
 test('pideImportar: detecta «importar la partida» y no otros usos de import', () => {
@@ -167,16 +206,6 @@ test('sinDuplicarRequisitos: el requisito del Workshop ya avisado desde la cabec
     { tipo: 'requisito-workshop', mods: ['Suit sexy.mod'], requerido: { id: '3', titulo: 'External Muscle Suit' } },
   ];
   assert.deepEqual(sinDuplicarRequisitos(avisos).map((a) => a.requerido?.id ?? a.padre), ['Mist Ghouls.mod', '2', 'external_muscle_suit.mod']);
-});
-
-test('detallesWorkshop: sin internet devuelve la caché y no la ensucia', async () => {
-  const rutaCache = tmp();
-  fs.writeFileSync(rutaCache, JSON.stringify({ 5: { title: 'viejo', description: '', tags: [] } }));
-  const r = await detallesWorkshop(['5', '6'], { rutaCache, fetch: async () => { throw new Error('offline'); } });
-  assert.equal(r['5'].title, 'viejo');
-  assert.equal(r['6'], undefined);
-  const sinRed = await detallesWorkshop(['6'], { rutaCache, red: false, fetch: () => assert.fail('no debe usar la red') });
-  assert.equal(sinRed['6'], undefined);
 });
 
 test('colecciones del usuario: desde el inventario solo lo decidido (ordenado/manual); desde steam-collections, la sección', async () => {
