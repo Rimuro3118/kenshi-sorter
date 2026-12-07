@@ -36,3 +36,5 @@ export { analizarInstalacion } from './analisis.js';
 export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FUSION } from './conflictos.js';
 export { ponerDespues } from './overrides.js';
 export { desdeTablas } from './conflictos.js';
+export { construirConocimiento, coleccionOrdenada } from './conocimiento.js';
+export { detallesWorkshop } from './workshop.js';
