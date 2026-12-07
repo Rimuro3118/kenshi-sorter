@@ -3,7 +3,11 @@
  * tools/sorter/steam-cache.js. Offline is normal: a failed request returns what the cache has and
  * is retried next time; nothing else in the analysis depends on it.
  */
+import path from 'node:path';
 import { leerJson, escribirJsonAtomico } from './json.js';
+
+/** Workshop cache next to the parse cache (shared by the CLI and BEEP). */
+export const rutaCacheWorkshop = (dirCache) => path.join(dirCache, '..', 'workshop.json');
 
 const URL_STEAM = 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/';
 

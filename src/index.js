@@ -25,7 +25,7 @@ export { leerMods } from './lectura.js';
 export { ordenar, tipoHermano, compararSecciones, REGEX_FIX } from './ordenador.js';
 export { parsearModsCfg, leerModsCfg, construirEntradas } from './entradas.js';
 export { compilarCondicion, evaluar, patronArchivo, regexPalabra } from './condiciones.js';
-export { cargarReglas, compilarReglas, clasificar, clasificarTodos, buscarConocido, nivelConfianza, macroDe, RUTA_SECCIONES, RUTA_CONOCIMIENTO } from './clasificador.js';
+export { cargarReglas, compilarReglas, clasificar, clasificarTodos, buscarConocido, nivelConfianza, macroDe, RUTA_SECCIONES, RUTA_CONOCIMIENTO, explicar, nombreSeccion, rasgos, mejorEjemplo, frase } from './clasificador.js';
 export { parsearInfo, leerInfo, listarArchivosMod, construirSenales } from './senales.js';
 export { claveOverride, leerOverrides, guardarOverrides, limpiarOverrides, ponerOverride, fijarMod, overridePara } from './overrides.js';
 export {
@@ -37,4 +37,4 @@ export { analizarConflictos, indiceVanilla, nivelDe, camposTocados, SUPUESTOS_FU
 export { ponerDespues } from './overrides.js';
 export { desdeTablas } from './conflictos.js';
 export { construirConocimiento, coleccionOrdenada } from './conocimiento.js';
-export { detallesWorkshop } from './workshop.js';
+export { detallesWorkshop, rutaCacheWorkshop } from './workshop.js';

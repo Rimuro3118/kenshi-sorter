@@ -30,21 +30,25 @@ export function leerModsCfg(gamePath) {
  * @param {Set<string>} base  base-game origins
  * @param {{ secciones?: Record<string, {seccion:string|null, confianza?:any, posGuia?:number|null,
  *           anclaje?:object|null, fijo?:string|null, titulo?:string, workshopId?:string|null}>,
- *           overrides?: { mods: Record<string, object> } }} [extra]  classifier output (keyed by
- *           lowercase file name) and the contents of overrides.json, both optional
+ *           overrides?: { mods: Record<string, object> }, conConflicto?: Set<string>|null }} [extra]
+ *           classifier output (keyed by lowercase file name), the contents of overrides.json and the
+ *           lowercase files with real (not intentional) field conflicts, all optional
  */
 export function construirEntradas(leidos, ordenActual, base, extra = {}) {
   const pos = new Map(ordenActual.map((f, i) => [f.toLowerCase(), i]));
   return leidos.map((m) => {
     const clave = m.archivo.toLowerCase();
     const c = (extra.secciones || {})[clave] || {};
-    // Low confidence does not move a mod: the section is only suggested until the user confirms it
-    // (npm start -- confirmar "<mod>", which writes an override and makes it 'alta').
-    const quieto = c.confianza === 'baja' && !c.override;
+    // Low confidence moves a mod on its own ("colocado automáticamente") unless it has real field
+    // conflicts (not intentional): there the order changes the game, so it waits for the user's
+    // confirmation. Without conflict information (null) every low-confidence mod waits.
+    const baja = c.confianza === 'baja' && !c.override;
+    const quieto = baja && (!extra.conConflicto || extra.conConflicto.has(clave));
     const entrada = {
       archivo: m.archivo,
       seccion: quieto ? null : c.seccion ?? null,
       seccionSugerida: quieto ? c.seccion : null,
+      automatico: baja && !quieto && c.seccion != null,
       esParche: !!c.esParche,
       esSeparador: !!c.esSeparador,
       confianza: c.confianza ?? 0,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compilarReglas, clasificar, clasificarTodos, cargarReglas, buscarConocido, nivelConfianza } from '../src/clasificador.js';
+import { compilarReglas, clasificar, clasificarTodos, cargarReglas, buscarConocido, nivelConfianza, rasgos, mejorEjemplo, frase } from '../src/clasificador.js';
 import { compararSecciones } from '../src/ordenador.js';
 
 // Small rules file to test the engine without depending on the real map.
@@ -49,11 +49,14 @@ test('los registros internos pesan más que el nombre', () => {
   assert.equal(r.motivos[0].fuente, 'registros');
 });
 
-test('pasillo = mejor estante + 0,5 × resto; empate de estantes hacia abajo', () => {
-  // 7.1 (5) + 7.3 (5) -> aisle 7 = 7.5 beats 8 (6)
+test('una sección con más puntos no pierde por la suma de su macrosección; empate de estantes hacia abajo', () => {
+  // 8 (6) beats 7.1 (5) + 7.3 (5): the sum of aisle 7 only breaks ties
   const r = clasificar(sn('X.mod', { ARMOUR: [5], WEAPON: [5], TOWN: [6] }), C);
-  assert.equal(r.seccion, '7.3', 'empate entre estantes: el de más abajo');
-  assert.deepEqual(r.alternativas.map((a) => a.codigo), ['7', '8']);
+  assert.equal(r.seccion, '8');
+  assert.deepEqual(r.alternativas.map((a) => a.codigo), ['8', '7']);
+  // same best value: the aisle with more total wins, and inside it the lower shelf
+  const e = clasificar(sn('Y.mod', { ARMOUR: [5], WEAPON: [5], TOWN: [5] }), C);
+  assert.equal(e.seccion, '7.3', 'empate entre estantes: el de más abajo');
 });
 
 test('empate entre pasillos: gana el que va más abajo y queda para revisar', () => {
@@ -130,7 +133,7 @@ test('separadores KLOO y fijos al principio / final', () => {
 });
 
 test('clasificarTodos: override por id de Workshop o por nombre; sin guías', () => {
-  const lista = [sn('A.mod', { WEAPON: [9] }, { workshopId: '7' }), sn('B.mod', { WEAPON: [9] })];
+  const lista = [sn('A.mod', { WEAPON: [9] }, { workshopId: '7' }), sn('B.mod', { ARMOUR: [2], WEAPON: [9] })];
   const out = clasificarTodos(lista, { reglas: C, conocimiento: { porId: {}, porArchivo: { 'b.mod': { s: { 10: 1 } } } } }, { overrides: { mods: { 7: { seccion: '1' } } }, usarGuias: false });
   assert.deepEqual([out['a.mod'].seccion, out['b.mod'].seccion, out['b.mod'].porGuias], ['1', '7.3', false]);
 });
@@ -169,4 +172,91 @@ test('confianza por la ventaja sobre la segunda opción, no por el total', () =>
   // evidence grouped by section, highest first
   assert.equal(r.evidencia[0].seccion, '7.1');
   assert.match(r.evidencia[0].motivos[0], /^registros: /);
+});
+
+// ---------- Bloque B: firmas de contenido, palabras limitadas, explicación, aprendizaje ----------
+
+const ed = (tipo, campos = [], refs = []) => ({ tipo, campos, refs });
+const RB = compilarReglas({
+  ...R,
+  pesos: { ...R.pesos, firmas: 15, aprendido: 15 },
+  overhaul: { seccion: '8', minEditados: 20, minTipos: 3, minPorTipo: 3, puntos: 30 },
+  secciones: R.secciones.flatMap((s) => (s.codigo !== '10' ? [s] : [
+    s,
+    { codigo: '10.1', nombre: 'Economía (tiendas)', firmas: [{ que: 'Cambia lo que {vende|venden} {n} {comerciante|comerciantes}', editados: { SQUAD_TEMPLATE: ['vendors fill total amount'], VENDOR_LIST: ['*'] } }] },
+    { codigo: '10.2', nombre: 'Economía (dinero)', firmas: [{ que: 'Cambia el dinero de {n} {comerciante|comerciantes}', editados: { SQUAD_TEMPLATE: ['vendor money'], CHARACTER: ['wages', 'money min', 'money max'] } }] },
+  ])).map((s) => (s.codigo === '7.1' ? { ...s, firmas: [{ que: 'Crea {n} {armadura|armaduras}', nuevos: ['ARMOUR'], saturar: 5, proporcion: { de: ['ARMOUR'], frente: ['WEAPON'] } }] } : s)),
+});
+
+test('firma de campos editados: el dinero de los comerciantes va a Economía (dinero), con frase clara', () => {
+  const r = clasificar(sn('Shops money.mod', { SQUAD_TEMPLATE: [0, 12] }, { editados: Array.from({ length: 12 }, () => ed('SQUAD_TEMPLATE', ['vendor money'])) }), RB);
+  assert.equal(r.seccion, '10.2');
+  assert.equal(r.explicacion, 'Cambia el dinero de 12 comerciantes → Economía (dinero)');
+  const uno = clasificar(sn('Uno.mod', { CHARACTER: [0, 1] }, { editados: [ed('CHARACTER', ['wages'])] }), RB);
+  assert.match(uno.explicacion, /^Cambia el dinero de 1 comerciante →/);
+});
+
+test('firmas: tiendas frente a dinero según lo que más edita; las listas cuentan como campos', () => {
+  const editados = [...Array.from({ length: 8 }, () => ed('VENDOR_LIST', [], ['items'])), ed('SQUAD_TEMPLATE', ['vendor money'])];
+  const r = clasificar(sn('Shops items.mod', { VENDOR_LIST: [0, 8], SQUAD_TEMPLATE: [0, 1] }, { editados }), RB);
+  assert.equal(r.seccion, '10.1');
+});
+
+test('firma de registros nuevos con proporción: no gana si el contenido rival es mayor', () => {
+  const r = clasificar(sn('Mix.mod', { ARMOUR: [5], WEAPON: [15] }), RB);
+  const firma = r.evidencia.find((e) => e.seccion === '7.1').motivos.find((m) => m.startsWith('firma'));
+  assert.match(firma, /Crea 5 armaduras \(\+3\.75\)/, '15 × 5/(5+15)');
+});
+
+test('las palabras del título no superan a la evidencia de campos y registros', () => {
+  // title says "ui" three times (6 pts) but the records are all weapons (10 pts structural)
+  const r = clasificar(sn('ui ui ui.mod', { WEAPON: [3] }, { titulo: 'UI UI UI' }), C);
+  assert.equal(r.seccion, '7.3');
+  // words confirm (capped at the section's own content evidence)
+  const c = clasificar(sn('Armor.mod', { ARMOUR: [2], WEAPON: [8] }, { titulo: 'armor armor' }), C);
+  assert.equal(c.seccion, '7.3', 'armour 2 pts + palabras (como mucho 2) < armas 8');
+  // without content evidence the words still classify
+  assert.equal(clasificar(sn('ui.mod', {}, { titulo: 'UI tweaks' }), C).seccion, '1');
+});
+
+test('overhaul por amplitud: muchos objetos ajenos de muchos tipos, sin nombres', () => {
+  const editados = ['TOWN', 'ARMOUR', 'WEAPON', 'RACE'].flatMap((t) => Array.from({ length: 6 }, () => ed(t, ['x'])));
+  const r = clasificar(sn('Nada que ver.mod', { TOWN: [0, 6], ARMOUR: [0, 6], WEAPON: [0, 6], RACE: [0, 6] }, { editados }), RB);
+  assert.equal(r.seccion, '8');
+  assert.match(r.explicacion, /^Edita 24 objetos del juego de 4 tipos distintos \(overhaul\) → Mundo$/);
+  const poco = clasificar(sn('Poco.mod', { TOWN: [0, 6], ARMOUR: [0, 6] }, { editados: editados.slice(0, 12) }), RB);
+  assert.ok(!poco.motivos.some((m) => m.fuente === 'amplitud'));
+});
+
+test('aprende de tus decisiones: un mod parecido a uno que colocaste va a la misma sección', () => {
+  const ej = sn('Moneybags.mod', { SQUAD_TEMPLATE: [0, 5] }, { workshopId: '1', titulo: 'Moneybags traders', editados: Array.from({ length: 5 }, () => ed('SQUAD_TEMPLATE', ['bed usage cost'])) });
+  const nuevo = sn('Moneybags 2.mod', { SQUAD_TEMPLATE: [0, 4] }, { titulo: 'Moneybags traders II', editados: Array.from({ length: 4 }, () => ed('SQUAD_TEMPLATE', ['bed usage cost'])) });
+  const distinto = sn('Otro.mod', { WEAPON: [4] });
+  const out = clasificarTodos([ej, nuevo, distinto], { reglas: RB, conocimiento: null }, { overrides: { mods: { 1: { seccion: '10.2' } } } });
+  assert.equal(out['moneybags 2.mod'].seccion, '10.2');
+  assert.match(out['moneybags 2.mod'].explicacion, /^Se parece a Moneybags traders \(\d+ %\), que pusiste en 10\.2 → Economía \(dinero\)$/);
+  assert.equal(out['otro.mod'].seccion, '7.3', 'sin parecido no aprende');
+  assert.equal(rasgos(ej).has('c:SQUAD_TEMPLATE:bed usage cost'), true);
+  assert.equal(mejorEjemplo(new Set(['a']), [{ rasgos: new Set(['b']), seccion: '1' }]), null);
+});
+
+test('decisión del usuario: la explicación lo dice y se guarda lo que BEEP sugería', () => {
+  const r = clasificar(sn('W.mod', { WEAPON: [9] }), RB, { override: { seccion: '1' } });
+  assert.equal(r.explicacion, 'Lo elegiste tú → UI');
+  assert.deepEqual([r.sugerencia.seccion, r.sugerencia.explicacion], ['7.3', 'El 100 % de sus objetos son de este tipo → Armas']);
+  assert.equal(clasificar(sn('vacío.mod'), RB).explicacion, 'Sin pruebas suficientes de lo que hace: conserva su sitio');
+});
+
+test('frase: singular y plural', () => {
+  assert.equal(frase('Crea {n} {animal|animales}', 1), 'Crea 1 animal');
+  assert.equal(frase('Cambia lo que {vende|venden} {n} {comerciante|comerciantes}', 3), 'Cambia lo que venden 3 comerciantes');
+  assert.throws(() => compilarReglas({ ...R, secciones: [{ codigo: '1', nombre: 'x', firmas: [{ que: 'sin n', nuevos: ['X'] }] }] }), /\{n\}/);
+  assert.throws(() => compilarReglas({ ...R, secciones: [{ codigo: '1', nombre: 'x', firmas: [{ que: '{n}' }] }] }), /exactamente uno/);
+});
+
+test('secciones.json real: las firmas usan frases con {n} y Economía tiene tiendas antes que dinero', () => {
+  const { reglas } = cargarReglas();
+  const codigos = reglas.secciones.map((s) => s.codigo);
+  assert.ok(codigos.indexOf('10.1') < codigos.indexOf('10.2'));
+  assert.ok(reglas.secciones.filter((s) => s.firmas.length).length >= 6);
 });

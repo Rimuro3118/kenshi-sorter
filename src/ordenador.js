@@ -392,7 +392,12 @@ export function ordenar(mods, opciones = {}) {
         : `${mods[i].archivo} es nuevo y no se pudo clasificar: va al final para que lo revises.`);
     }
     // A patch must have its parent installed: a hard requirement or the owner of the objects it edits.
-    if (mods[i].esParche && !mods[i].fijo) {
+    // Not a data patch of another mod: no records (a plugin such as an animation patcher) or, with no
+    // requirements, only base-game objects edited (its "parent" is the game itself).
+    const reg = mods[i].registros || { total: 0, ediciones: 0 };
+    const deOtros = Object.keys(mods[i].duenosEditados || {}).length > 0;
+    const soloJuego = !(mods[i].dependencias || []).some((d) => !base.has(d.toLowerCase())) && !deOtros && reg.ediciones > 0;
+    if (mods[i].esParche && !mods[i].fijo && reg.total > 0 && !soloJuego) {
       const conPadre = padresDuros[i].length > 0 || [...Array(n).keys()].some((j) => salientes[j].has(i) && tipoArista.get(`${j}>${i}`) === 'blanda');
       const yaAvisado = avisos.some((a) => a.tipo === 'padre-faltante' && a.mods[0] === mods[i].archivo);
       if (!conPadre && !yaAvisado) {

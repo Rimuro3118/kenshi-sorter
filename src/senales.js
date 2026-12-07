@@ -69,7 +69,8 @@ export function listarArchivosMod(rutaMod, { maximo = 5000 } = {}) {
  * Builds the signals of a read mod (pure).
  * @param {{ archivo:string, workshopId?:string|null, estado:string, datos?:object }} leido  from leerMods
  * @param {Set<string>} base
- * @param {{ info?: {workshopId,titulo,tags}|null, archivos?: string[] }} [extra]
+ * @param {{ info?: {workshopId,titulo,tags}|null, archivos?: string[], workshop?: {description,tags}|null }} [extra]
+ *   workshop: cached Workshop details (description replaces the shorter .mod header one; tags add)
  */
 export function construirSenales(leido, base, extra = {}) {
   const info = extra.info || {};
@@ -77,21 +78,31 @@ export function construirSenales(leido, base, extra = {}) {
   let total = 0;
   let dependencias = [];
   let descripcion = '';
+  // Records that edit someone else's object carry only the fields they change, so their field and
+  // list names say what the mod does ("vendor money" on squads). New records carry every field.
+  const editados = [];
   if (leido.estado === 'ok' && leido.datos) {
     const o = clasificarOrigenes(leido.datos, leido.archivo, base);
     for (const [t, v] of Object.entries(o.porTipo)) porTipo[t] = { nuevos: v.nuevos, editados: v.vanilla + v.otros };
     total = o.total;
     dependencias = leido.datos.cabecera.dependencias;
     descripcion = leido.datos.cabecera.descripcion || '';
+    const propio = leido.archivo.toLowerCase();
+    for (const r of leido.datos.registros) {
+      if (!r.origen || r.origen === propio) continue;
+      editados.push({ tipo: r.tipo, campos: [...new Set((r.campos || []).map((c) => c[1]))], refs: [...new Set((r.referencias || []).map((x) => x[0]))] });
+    }
   }
+  if (extra.workshop?.description) descripcion = extra.workshop.description;
   return {
     archivo: leido.archivo,
     workshopId: leido.workshopId || info.workshopId || null,
     titulo: info.titulo || leido.archivo.replace(/\.mod$/i, ''),
     descripcion,
-    tags: [...new Set(info.tags || [])],
+    tags: [...new Set([...(info.tags || []), ...(extra.workshop?.tags || [])])],
     archivos: extra.archivos || [],
     dependencias,
     registros: { total, porTipo },
+    editados,
   };
 }

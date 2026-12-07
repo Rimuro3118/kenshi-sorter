@@ -233,9 +233,14 @@ test('confianza baja fijo cuya posición impide un override: queda después, con
 });
 
 test('parche sin padre instalado: alerta crítica; con padre por requisito u objetos editados, no', () => {
-  let r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true }), m('A.mod', '1', 1)]);
-  assert.deepEqual(r.avisos.map((a) => [a.nivel, a.tipo, a.mods[0]]), [['critico', 'padre-faltante', 'Algo fix.mod']]);
-  r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, dependencias: ['Falta.mod'] })]);
+  const reg = { registros: { total: 3, ediciones: 3 } };
+  let r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, ...reg, duenosEditados: { 'falta.mod': 3 } }), m('A.mod', '1', 1)]);
+  assert.deepEqual(r.avisos.filter((a) => a.nivel === 'critico').map((a) => [a.tipo, a.mods[0]]), [['padre-faltante', 'Algo fix.mod']]);
+  r = ordenar([m('Animation Patcher.mod', '9.2', 0, { esParche: true }), m('A.mod', '1', 1)]);
+  assert.deepEqual(r.avisos, [], 'sin registros es un plugin, no un parche de datos de otro mod');
+  r = ordenar([m('Mesh fix.mod', '9.5', 0, { esParche: true, ...reg, dependencias: ['gamedata.base', 'Newwworld.mod'] }), m('A.mod', '1', 1)], { base: new Set(['gamedata.base', 'newwworld.mod']) });
+  assert.deepEqual(r.avisos, [], 'solo edita objetos del juego base (y solo lo requiere a él): su padre es el juego');
+  r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, ...reg, dependencias: ['Falta.mod'] })]);
   assert.equal(r.avisos.length, 1, 'un solo aviso crítico si ya falta un requisito declarado');
   r = ordenar([m('Algo fix.mod', '9.5', 0, { esParche: true, duenosEditados: { 'A.mod': 3 } }), m('A.mod', '1', 1)]);
   assert.deepEqual(r.avisos, []);

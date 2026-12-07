@@ -1,12 +1,14 @@
 {
   "version": 2,
-  "descripcion": "Mapa de la pirámide de orden de carga (estilo KLOO). Las secciones van en orden de carga; el código define macrosección -> subsección, y las subsecciones ordenan de verdad (7.1 antes que 7.3). Cada sección puede tener señales (puntos), \"requiere\" (condición que debe cumplirse para sumar puntos) y \"extra\" (puntos si se cumple una condición). Las condiciones son listas anidables: { \"todos\": [...], \"alguno\": [...], \"ninguno\": [...] } con átomos { \"registro\": T }, { \"nuevo\": T }, { \"editado\": T }, { \"proporcion\": { \"tipo\": T, \"min\": % } }, { \"tag\": v }, { \"titulo\": palabra }, { \"texto\": palabra }, { \"archivo\": patrón }, { \"dependencias\": true }, { \"registros\": true }. Un mod sin evidencia suficiente queda \"sin clasificar\" (conserva su lugar). Añadir o cambiar secciones aquí no requiere tocar el código.",
+  "descripcion": "Mapa de la pirámide de orden de carga (estilo KLOO). Las secciones van en orden de carga; el código define macrosección -> subsección, y las subsecciones ordenan de verdad (7.1 antes que 7.3). Cada sección puede tener señales (puntos), \"requiere\" (condición que debe cumplirse para sumar puntos) y \"extra\" (puntos si se cumple una condición). Las condiciones son listas anidables: { \"todos\": [...], \"alguno\": [...], \"ninguno\": [...] } con átomos { \"registro\": T }, { \"nuevo\": T }, { \"editado\": T }, { \"proporcion\": { \"tipo\": T, \"min\": % } }, { \"tag\": v }, { \"titulo\": palabra }, { \"texto\": palabra }, { \"archivo\": patrón }, { \"dependencias\": true }, { \"registros\": true }. Un mod sin evidencia suficiente queda \"sin clasificar\" (conserva su lugar). Añadir o cambiar secciones aquí no requiere tocar el código. \"firmas\": lo que el mod edita (campos y listas de objetos ajenos), crea (registros nuevos) o trae (archivos), con la frase clara que se muestra al usuario.",
   "pesos": {
     "guia": 20,
     "registros": 10,
     "tags": 5,
     "archivos": 4,
-    "texto": 2
+    "texto": 2,
+    "firmas": 15,
+    "aprendido": 15
   },
   "registrosPeso": {
     "DIALOGUE_LINE": 0.1,
@@ -21,9 +23,6 @@
     "maxPalabras": 3,
     "multiplicadorTitulo": 3,
     "multiplicadorDescripcion": 0.5
-  },
-  "pasillo": {
-    "restoFactor": 0.5
   },
   "confianza": {
     "minimoPuntos": 3,
@@ -84,7 +83,8 @@
       "tweak",
       "tweaks",
       "addon for",
-      "fix for"
+      "fix for",
+      "patcher"
     ],
     "mapa": {
       "1": "9.8",
@@ -563,7 +563,61 @@
           "skimmer",
           "crab"
         ]
-      }
+      },
+      "firmas": [
+        {
+          "que": "Crea {n} {animal|animales}",
+          "nuevos": [
+            "ANIMAL_CHARACTER"
+          ],
+          "saturar": 3,
+          "proporcion": {
+            "de": [
+              "ANIMAL_CHARACTER"
+            ],
+            "frente": [
+              "CHARACTER"
+            ]
+          }
+        },
+        {
+          "que": "Edita {n} {animal|animales}",
+          "editados": {
+            "ANIMAL_CHARACTER": [
+              "*"
+            ],
+            "NEST_ITEM": [
+              "*"
+            ]
+          }
+        },
+        {
+          "que": "Trae {n} {esqueleto|esqueletos} de animales",
+          "archivos": [
+            "*.skeleton"
+          ],
+          "saturar": 3,
+          "puntos": 5,
+          "requiere": {
+            "alguno": [
+              {
+                "nuevo": "ANIMAL_CHARACTER"
+              },
+              {
+                "nuevo": "ANIMAL_ANIMATION"
+              }
+            ]
+          },
+          "proporcion": {
+            "de": [
+              "ANIMAL_CHARACTER"
+            ],
+            "frente": [
+              "CHARACTER"
+            ]
+          }
+        }
+      ]
     },
     {
       "codigo": "4.4",
@@ -612,7 +666,37 @@
           "cult",
           "guild"
         ]
-      }
+      },
+      "firmas": [
+        {
+          "que": "Crea {n} {facción|facciones} con escuadrones",
+          "nuevos": [
+            "FACTION"
+          ],
+          "requiere": {
+            "todos": [
+              {
+                "nuevo": "FACTION"
+              },
+              {
+                "nuevo": "SQUAD_TEMPLATE"
+              }
+            ]
+          },
+          "proporcion": {
+            "de": [
+              "CHARACTER",
+              "SQUAD_TEMPLATE",
+              "FACTION"
+            ],
+            "frente": [
+              "ARMOUR",
+              "WEAPON",
+              "ANIMAL_CHARACTER"
+            ]
+          }
+        }
+      ]
     },
     {
       "codigo": "5.2",
@@ -636,7 +720,29 @@
           "raid",
           "raids"
         ]
-      }
+      },
+      "firmas": [
+        {
+          "que": "Cambia {n} {escuadrón o facción existente|escuadrones o facciones existentes}",
+          "editados": {
+            "SQUAD_TEMPLATE": [
+              "squad",
+              "squad2",
+              "leader",
+              "animals",
+              "AI packages",
+              "faction"
+            ],
+            "FACTION": [
+              "relations",
+              "coexistence",
+              "bar squads",
+              "roaming squads",
+              "residents"
+            ]
+          }
+        }
+      ]
     },
     {
       "codigo": "5.3",
@@ -1023,7 +1129,32 @@
           "biomes",
           "lore"
         ]
-      }
+      },
+      "firmas": [
+        {
+          "que": "Cambia {n} {ciudad, bioma o estado del mundo|ciudades, biomas o estados del mundo}",
+          "editados": {
+            "TOWN": [
+              "*"
+            ],
+            "BIOMES": [
+              "*"
+            ],
+            "BIOME_GROUP": [
+              "*"
+            ],
+            "WORLD_EVENT_STATE": [
+              "*"
+            ],
+            "GAMESTATE_TOWN": [
+              "*"
+            ],
+            "MAP_FEATURES": [
+              "*"
+            ]
+          }
+        }
+      ]
     },
     {
       "codigo": "8.3",
@@ -1129,6 +1260,91 @@
       }
     },
     {
+      "codigo": "10.1",
+      "nombre": "Economía (tiendas)",
+      "senales": {
+        "texto": [
+          "shop",
+          "shops",
+          "stock",
+          "vendor",
+          "vendors",
+          "merchant",
+          "merchants",
+          "blueprints"
+        ]
+      },
+      "firmas": [
+        {
+          "que": "Cambia lo que {vende|venden} {n} {comerciante|comerciantes}",
+          "editados": {
+            "SQUAD_TEMPLATE": [
+              "vendors fill total amount",
+              "vendors refresh time",
+              "vendors"
+            ],
+            "VENDOR_LIST": [
+              "*"
+            ],
+            "TOWN": [
+              "trade prices"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "codigo": "10.2",
+      "nombre": "Economía (dinero)",
+      "senales": {
+        "texto": [
+          "money",
+          "cats",
+          "wages",
+          "price",
+          "prices"
+        ]
+      },
+      "firmas": [
+        {
+          "que": "Cambia el dinero de {n} {comerciante o personaje|comerciantes y personajes}",
+          "editados": {
+            "SQUAD_TEMPLATE": [
+              "vendor money"
+            ],
+            "CHARACTER": [
+              "money min",
+              "money max",
+              "wages",
+              "money item min",
+              "money item max",
+              "money item prob"
+            ],
+            "VENDOR_LIST": [
+              "money item min",
+              "money item max",
+              "money item prob"
+            ]
+          }
+        },
+        {
+          "que": "Cambia {n} {precio global|precios globales}",
+          "editados": {
+            "CONSTANTS": [
+              "*price mult*",
+              "trade profit margins"
+            ],
+            "WEAPON_MANUFACTURER": [
+              "price mod"
+            ],
+            "ARMOUR": [
+              "relative price mult"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "codigo": "11",
       "nombre": "Varios"
     },
@@ -1224,5 +1440,17 @@
       "INSTANCE_COLLECTION",
       "WORLD_EVENT_STATE"
     ]
+  },
+  "aprendizaje": {
+    "umbral": 0.5,
+    "descripcion": "Los mods que colocaste tú (overrides.json) son ejemplos: un mod cuyos rasgos (tipos de registro nuevos/editados, campos editados, tags, palabras del título) se parecen al menos un \"umbral\" (Jaccard) suma pesos.aprendido × similitud a la sección de ese ejemplo."
+  },
+  "overhaul": {
+    "seccion": "8.2",
+    "minEditados": 300,
+    "minTipos": 12,
+    "minPorTipo": 3,
+    "puntos": 30,
+    "descripcion": "Overhaul por amplitud, sin nombres: edita al menos minEditados objetos ajenos (tipos con peso ≥ 1) repartidos en al menos minTipos tipos con minPorTipo cada uno. Los anclajes por nombre quedan de respaldo."
   }
 }
