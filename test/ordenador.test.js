@@ -15,6 +15,14 @@ test('compararSecciones: macro, sub y numérico', () => {
   assert.equal(compararSecciones('7.1', '7.1'), 0);
 });
 
+test('orden de secciones con un mod en cada una: 1, 1.1, 2 … 9.8, 10, 10.1, 11, 12 (no 2, 11, 12 antes que 1.1)', () => {
+  const codigos = ['1', '1.1', '1.2', '1.3', '1.4', '2', '3', '3.1', '4', '5', '5.1', '6', '6.2', '6.2.1', '7', '7.1', '8', '8.2', '9', '9.1', '9.8', '10', '10.1', '10.2', '11', '12'];
+  // entrada al revés y con claves que un objeto JS ordenaría mal ('2', '11', '12' son enteras)
+  const mods = [...codigos].reverse().map((s, i) => m(`S${s}.mod`, s, i));
+  assert.deepEqual(orden(mods), codigos.map((s) => `S${s}.mod`));
+  assert.deepEqual([...codigos].reverse().sort(compararSecciones), codigos);
+});
+
 test('tipoHermano: 0 registros, >80 %, zona gris 60–80 % y <60 %', () => {
   assert.equal(tipoHermano({ total: 0, ediciones: 0 }, 'Better Meshes.mod').tipo, 'addon');
   assert.equal(tipoHermano({ total: 0, ediciones: 0 }, 'Reaver_Female Armor Fix.mod').tipo, 'fix', 'guion bajo no tapa la palabra');
