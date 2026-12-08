@@ -30,7 +30,7 @@ export { parsearInfo, leerInfo, listarArchivosMod, construirSenales } from './se
 export { claveOverride, leerOverrides, guardarOverrides, limpiarOverrides, ponerOverride, fijarMod, overridePara } from './overrides.js';
 export {
   marcaTiempo, planEscritura, diffOrden, fichaConfirmacion, textoModsCfg, kenshiAbierto,
-  listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo, RESPALDOS_A_CONSERVAR,
+  listarRespaldos, respaldarModsCfg, infoRespaldo, escribirModsCfg, restaurarRespaldo, RESPALDOS_A_CONSERVAR,
 } from './aplicar.js';
 export { analizarInstalacion, revisarWorkshop } from './analisis.js';
 export { leerColeccionesUsuario, rutaColeccionesUsuario, desdeColecciones, desdeInventario } from './colecciones.js';

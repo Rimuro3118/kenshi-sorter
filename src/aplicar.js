@@ -16,7 +16,16 @@ import { execFileSync } from 'node:child_process';
 import { parsearModsCfg } from './entradas.js';
 
 export const RESPALDOS_A_CONSERVAR = 10;
-const RE_RESPALDO = /^mods\.cfg\.(\d{8}-\d{6})(?:-(\d+))?\.bak$/;
+// mods.cfg.AAAAMMDD-HHMMSS[-n][.aplicar|.restaurar].bak — older backups have no reason in the name.
+const RE_RESPALDO = /^mods\.cfg\.(\d{8}-\d{6})(?:-(\d+))?(?:\.(aplicar|restaurar))?\.bak$/;
+
+/** Date and reason of a backup from its file name: { fecha: 'AAAA-MM-DD HH:MM:SS', motivo: 'aplicar'|'restaurar'|null }, or null. */
+export function infoRespaldo(nombre) {
+  const m = RE_RESPALDO.exec(path.basename(String(nombre)));
+  if (!m) return null;
+  const t = m[1];
+  return { fecha: `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)} ${t.slice(9, 11)}:${t.slice(11, 13)}:${t.slice(13, 15)}`, motivo: m[3] || null };
+}
 
 /** "AAAAMMDD-HHMMSS" in local time. */
 export function marcaTiempo(fecha = new Date()) {
@@ -145,12 +154,17 @@ export function listarRespaldos(rutaCfg) {
   return nombres.sort((a, b) => (clave(a) < clave(b) ? 1 : -1)).map((f) => path.join(dir, f));
 }
 
-/** Copies mods.cfg to mods.cfg.AAAAMMDD-HHMMSS.bak and keeps only the newest `conservar`. */
-export function respaldarModsCfg(rutaCfg, { fecha = new Date(), conservar = RESPALDOS_A_CONSERVAR } = {}) {
+/**
+ * Copies mods.cfg to mods.cfg.AAAAMMDD-HHMMSS[.motivo].bak and keeps only the newest `conservar`.
+ * motivo: 'aplicar' (before applying an order) | 'restaurar' (before restoring a backup) | null.
+ */
+export function respaldarModsCfg(rutaCfg, { fecha = new Date(), conservar = RESPALDOS_A_CONSERVAR, motivo = null } = {}) {
   if (!fs.existsSync(rutaCfg)) return { respaldo: null, borrados: [] };
+  if (motivo !== null && motivo !== 'aplicar' && motivo !== 'restaurar') throw new Error(`motivo de respaldo no válido: ${motivo}`);
   const base = path.join(path.dirname(rutaCfg), `mods.cfg.${marcaTiempo(fecha)}`);
-  let destino = `${base}.bak`;
-  for (let n = 1; fs.existsSync(destino); n++) destino = `${base}-${n}.bak`;
+  const fin = motivo ? `.${motivo}.bak` : '.bak';
+  let destino = `${base}${fin}`;
+  for (let n = 1; fs.existsSync(destino); n++) destino = `${base}-${n}${fin}`;
   fs.copyFileSync(rutaCfg, destino, fs.constants.COPYFILE_EXCL);
   const borrados = listarRespaldos(rutaCfg).slice(conservar);
   for (const f of borrados) fs.rmSync(f, { force: true });
@@ -181,7 +195,7 @@ export function escribirModsCfg(rutaCfg, lineas, op) {
     throw new Error('el código de confirmación no coincide: mods.cfg o la propuesta cambiaron desde la vista previa. Vuelve a ejecutar la vista previa.');
   }
   if ((op.abierto || kenshiAbierto)()) throw new Error('Kenshi está abierto (kenshi_x64.exe): ciérralo antes de escribir mods.cfg.');
-  const { respaldo, borrados } = respaldarModsCfg(rutaCfg, { fecha: op.fecha });
+  const { respaldo, borrados } = respaldarModsCfg(rutaCfg, { fecha: op.fecha, motivo: 'aplicar' });
   escribirAtomico(rutaCfg, textoModsCfg(lineas, original));
   return { respaldo, borrados, lineas: lineas.length };
 }
@@ -195,7 +209,7 @@ export function restaurarRespaldo(rutaCfg, { respaldo = null, fecha, abierto } =
   if (!origen || !fs.existsSync(origen) || !RE_RESPALDO.test(path.basename(origen))) throw new Error('no hay un respaldo válido para restaurar');
   if ((abierto || kenshiAbierto)()) throw new Error('Kenshi está abierto (kenshi_x64.exe): ciérralo antes de restaurar mods.cfg.');
   const texto = fs.readFileSync(origen, 'utf8');
-  const previo = respaldarModsCfg(rutaCfg, { fecha });
+  const previo = respaldarModsCfg(rutaCfg, { fecha, motivo: 'restaurar' });
   escribirAtomico(rutaCfg, texto);
   return { restaurado: origen, respaldoPrevio: previo.respaldo, lineas: parsearModsCfg(texto).length };
 }

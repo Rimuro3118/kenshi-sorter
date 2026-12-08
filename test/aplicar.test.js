@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   marcaTiempo, planEscritura, diffOrden, fichaConfirmacion, textoModsCfg, kenshiAbierto,
-  listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo,
+  listarRespaldos, respaldarModsCfg, escribirModsCfg, restaurarRespaldo, infoRespaldo,
 } from '../src/aplicar.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ks-ap-'));
@@ -112,4 +112,27 @@ test('restaurarRespaldo: el más nuevo por defecto, respaldando antes el actual;
   assert.equal(fs.readFileSync(r.respaldoPrevio, 'utf8'), 'Nuevo.mod\r\n');
   assert.throws(() => restaurarRespaldo(path.join(tmp(), 'mods.cfg'), { abierto: cerrado }), /no hay un respaldo válido/);
   assert.throws(() => restaurarRespaldo(cfg, { respaldo: '../../etc/passwd', abierto: cerrado }), /no hay un respaldo válido/);
+});
+
+test('respaldos con motivo: «antes de aplicar» y «antes de restaurar»; los viejos sin motivo siguen valiendo', () => {
+  const dir = tmp();
+  const cfg = path.join(dir, 'mods.cfg');
+  const texto = ['B.mod', 'A.mod', ''].join(String.fromCharCode(13, 10));
+  fs.writeFileSync(cfg, texto);
+  respaldarModsCfg(cfg, { fecha: new Date(2026, 0, 1, 9, 0, 0) }); // un respaldo antiguo, sin motivo
+  const lineas = ['A.mod', 'B.mod'];
+  const a = escribirModsCfg(cfg, lineas, { ficha: fichaConfirmacion(fs.readFileSync(cfg, 'utf8'), lineas), abierto: cerrado, fecha: new Date(2026, 0, 1, 10, 0, 0) });
+  assert.equal(path.basename(a.respaldo), 'mods.cfg.20260101-100000.aplicar.bak');
+  const r = restaurarRespaldo(cfg, { respaldo: path.basename(a.respaldo), abierto: cerrado, fecha: new Date(2026, 0, 1, 11, 30, 5) });
+  assert.equal(path.basename(r.respaldoPrevio), 'mods.cfg.20260101-113005.restaurar.bak');
+  assert.equal(fs.readFileSync(cfg, 'utf8'), texto);
+  assert.deepEqual(listarRespaldos(cfg).map((f) => infoRespaldo(f)), [
+    { fecha: '2026-01-01 11:30:05', motivo: 'restaurar' },
+    { fecha: '2026-01-01 10:00:00', motivo: 'aplicar' },
+    { fecha: '2026-01-01 09:00:00', motivo: null },
+  ]);
+  assert.equal(path.basename(respaldarModsCfg(cfg, { fecha: new Date(2026, 0, 1, 10, 0, 0), motivo: 'aplicar' }).respaldo), 'mods.cfg.20260101-100000-1.aplicar.bak', 'mismo segundo: sufijo');
+  assert.equal(infoRespaldo('mods.cfg.20260101-100000-1.aplicar.bak').motivo, 'aplicar');
+  assert.equal(infoRespaldo('mods.cfg.bak'), null);
+  assert.throws(() => respaldarModsCfg(cfg, { motivo: 'x' }), /motivo de respaldo no válido/);
 });
