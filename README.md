@@ -6,7 +6,7 @@ analiza archivos `.mod` de Kenshi, detecta conflictos y propone el orden de `mod
 externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
 Node.js ≥ 20, ES Modules, sin dependencias. Licencia MIT (ver `LICENSE`).
 
-Instalar como dependencia: `npm install github:Rimuro3118/kenshi-sorter#v1.0.0`.
+Instalar como dependencia: `npm install github:Rimuro3118/kenshi-sorter#v1.0.1`.
 
 ## Estado: fases 1 a 5 (lectura, ordenador, clasificador, vista previa y escritura, conflictos)
 
