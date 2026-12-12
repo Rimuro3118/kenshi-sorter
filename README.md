@@ -1,8 +1,12 @@
 # kenshi-sorter
 
-Núcleo de **BEEP Kenshi Mod Sorter**: analiza archivos `.mod` de Kenshi y propone el orden de
-`mods.cfg`. Es una herramienta externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
-Node.js ≥ 20, ES Modules, sin dependencias.
+Motor de análisis y ordenamiento de mods de Kenshi usado por
+[BEEP](https://github.com/Rimuro3118/Beep-Enhances-Every-Playthrough) (Beep Enhances Every Playthrough):
+analiza archivos `.mod` de Kenshi, detecta conflictos y propone el orden de `mods.cfg`. Es una herramienta
+externa que se ejecuta antes de jugar y **no consume recursos durante la partida**.
+Node.js ≥ 20, ES Modules, sin dependencias. Licencia MIT (ver `LICENSE`).
+
+Instalar como dependencia: `npm install github:Rimuro3118/kenshi-sorter#v1.0.0`.
 
 ## Estado: fases 1 a 5 (lectura, ordenador, clasificador, vista previa y escritura, conflictos)
 
