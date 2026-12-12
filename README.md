@@ -92,14 +92,15 @@ comprobó con todos los mods instalados y los cuatro archivos del juego base.
 
 ## Uso desde BEEP (Electron, CommonJS)
 
-BEEP lo declarará como dependencia local `"kenshi-sorter": "file:../kenshi-sorter"` y lo cargará con
-`import()` dinámico desde el proceso principal o el proceso de fondo:
+BEEP lo declara como dependencia desde GitHub, fijada a una etiqueta
+(`"kenshi-sorter": "github:Rimuro3118/kenshi-sorter#v1.0.1"`), y lo carga con `import()` dinámico
+desde el proceso principal o el proceso de fondo:
 
 ```js
 const { pathToFileURL } = require('node:url');
 const sorter = await import('kenshi-sorter'); // o import(pathToFileURL(ruta).href)
 ```
 
-Comprobado con Electron 35.7.5 (Node 22.16): `import()` y `require()` funcionan
+Comprobado con Electron 45.7.0 (Node 24.23): `import()` y `require()` funcionan
 (`scripts/comprobar-electron.cjs`). Se usa `import()` por ser la vía estándar y porque `require()`
 de ESM falla si el módulo llega a usar `await` en el nivel superior.
